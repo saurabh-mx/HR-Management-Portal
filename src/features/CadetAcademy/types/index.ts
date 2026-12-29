@@ -81,9 +81,9 @@ export const CATEGORY_META: Record<
     color: '#0ea5e9',
   },
   penal_code: {
-    label: 'Penal Code (Live)',
+    label: 'Penal Code (Name & Differences)',
     shortLabel: 'Penal Code',
-    description: 'Live charges, PC codes, classifications, fines, and sentences synced from the portal.',
+    description: 'Match offense names to their definitions and tell closely related charges apart.',
     color: '#f59e0b',
   },
 };

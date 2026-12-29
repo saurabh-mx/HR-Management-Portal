@@ -267,7 +267,7 @@ export function QuizRunner({ category, questions, onComplete, onExit, onRetake }
           </span>
         </div>
 
-        <h3 className="text-lg sm:text-xl font-bold text-white leading-snug">
+        <h3 className="text-lg sm:text-xl font-bold text-white leading-snug whitespace-pre-line">
           {currentQuestion.question}
         </h3>
 

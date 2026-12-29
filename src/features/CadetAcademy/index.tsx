@@ -110,7 +110,9 @@ export default function CadetAcademy() {
   }, [penalCodeRows]);
 
   const availableCounts = useMemo(() => {
-    const validPc = penalCodeRows.filter((r) => r.pc_number?.trim() && r.offense?.trim()).length;
+    const validPc = penalCodeRows.filter(
+      (r) => r.offense?.trim() && r.description?.trim() && r.description.trim().length > 10
+    ).length;
     const sop = STATIC_QUESTIONS.filter((q) => q.category === 'sop').length;
     const caseLaw = STATIC_QUESTIONS.filter((q) => q.category === 'case_law').length;
     const amendments = STATIC_QUESTIONS.filter((q) => q.category === 'amendments').length;

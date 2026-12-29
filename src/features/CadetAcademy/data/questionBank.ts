@@ -761,126 +761,220 @@ export const STATIC_QUESTIONS: AcademyQuestion[] = [
   },
 ];
 
-// ─── Dynamic Penal Code Generator (Live from Supabase `penal_code`) ───
+// ─── Dynamic Penal Code Generator (Name ↔ Description ↔ Differences) ───
 
-function pickDistinctDistractors(pool: string[], correct: string, count = 3): string[] {
-  const unique = Array.from(
-    new Set(pool.map((v) => v.trim()).filter((v) => v && v.toLowerCase() !== correct.toLowerCase()))
+function cleanTitleHeader(raw?: string | null): string {
+  if (!raw) return 'Penal Code';
+  return raw
+    .replace(/\t+/g, ' ')
+    .replace(/CLASSIFICATION,,SENTENCE/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cleanDescription(raw?: string | null): string {
+  if (!raw) return '';
+  return raw.replace(/\s+/g, ' ').trim();
+}
+
+function truncateClean(text: string, maxLen = 190): string {
+  const clean = text.trim();
+  if (clean.length <= maxLen) return clean;
+  const slice = clean.slice(0, maxLen);
+  const lastSpace = slice.lastIndexOf(' ');
+  return `${(lastSpace > maxLen * 0.6 ? slice.slice(0, lastSpace) : slice).trim()}...`;
+}
+
+function maskOffenseName(description: string, offenseName: string): string {
+  const escaped = offenseName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (escaped.length < 4) return description;
+  return description.replace(new RegExp(`\\b${escaped}\\b`, 'gi'), '________');
+}
+
+function shareMeaningfulWord(a: string, b: string): boolean {
+  const stopWords = new Set(['of', 'the', 'and', 'with', 'without', 'in', 'to', 'on', 'or', 'for', 'a', 'an', 'by', 'at', 'from', 'offense', 'offenses']);
+  const tokensA = a
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !stopWords.has(w));
+  const tokensB = new Set(
+    b
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length >= 4 && !stopWords.has(w))
   );
-  return shuffleArray(unique).slice(0, count);
+  return tokensA.some((w) => tokensB.has(w));
+}
+
+function lowerFirst(text: string): string {
+  if (!text) return text;
+  if (/^[A-Z]{2,}/.test(text)) return text;
+  return text[0].toLowerCase() + text.slice(1);
+}
+
+interface NormalizedPenalEntry {
+  pc: string;
+  offense: string;
+  description: string;
+  section: string;
+  classification: string;
+}
+
+function pickRelatedRows(
+  target: NormalizedPenalEntry,
+  allRows: NormalizedPenalEntry[],
+  count: number
+): NormalizedPenalEntry[] {
+  const others = allRows.filter(
+    (r) =>
+      r.offense.toLowerCase() !== target.offense.toLowerCase() &&
+      r.description.toLowerCase() !== target.description.toLowerCase()
+  );
+
+  // 1. Prefer entries in the same section that share a meaningful keyword (e.g. Assault vs Aggravated Assault)
+  const sameSectionSimilar = shuffleArray(
+    others.filter((r) => r.section === target.section && shareMeaningfulWord(target.offense, r.offense))
+  );
+  // 2. Then other entries in the same section
+  const sameSectionOther = shuffleArray(
+    others.filter((r) => r.section === target.section && !shareMeaningfulWord(target.offense, r.offense))
+  );
+  // 3. Fallback to any other entry with a similar keyword or from the rest of the code
+  const crossSection = shuffleArray(others.filter((r) => r.section !== target.section));
+
+  const picked: NormalizedPenalEntry[] = [];
+  const seenNames = new Set<string>([target.offense.toLowerCase()]);
+  for (const candidate of [...sameSectionSimilar, ...sameSectionOther, ...crossSection]) {
+    if (picked.length >= count) break;
+    const key = candidate.offense.toLowerCase();
+    if (seenNames.has(key)) continue;
+    seenNames.add(key);
+    picked.push(candidate);
+  }
+  return picked;
 }
 
 export function generatePenalCodeFlashcards(rows: PenalCodeRow[]): StudyFlashcard[] {
   return rows
-    .filter((r) => r.pc_number && r.offense)
+    .filter((r) => r.offense?.trim() && cleanDescription(r.description).length > 5)
     .map((r, idx) => {
-      const parts = [
-        r.classification ? `Classification: ${r.classification}` : null,
-        r.fine ? `Fine: ${r.fine}` : null,
-        r.sentence ? `Sentence: ${r.sentence}` : null,
-        r.points ? `Points: ${r.points}` : null,
-        r.description ? `\n${r.description}` : null,
-      ].filter(Boolean);
+      const section = cleanTitleHeader(r.title_header);
+      const desc = cleanDescription(r.description);
+      const clsLine = r.classification?.trim() ? `\n\n(${r.classification.trim()})` : '';
       return {
-        id: `pc-fc-${r.pc_number}-${idx}`,
+        id: `pc-fc-${r.pc_number || idx}-${idx}`,
         category: 'penal_code',
-        badge: r.classification ? r.classification.toUpperCase() : 'PENAL CODE',
-        front: `PC ${r.pc_number} — ${r.offense}`,
-        back: parts.join(' • ').replace(' • \n', '\n') || 'Refer to Penal Code document for details.',
-        hint: r.title_header || undefined,
+        badge: section.length > 30 ? `${section.slice(0, 28)}...` : section,
+        front: cleanDescription(r.offense),
+        back: `${desc}${clsLine}`,
+        hint: section,
       };
     });
 }
 
 export function generatePenalCodeQuestions(rows: PenalCodeRow[], maxCount = 20): AcademyQuestion[] {
-  const validRows = rows.filter((r) => r.pc_number?.trim() && r.offense?.trim());
-  if (validRows.length < 4) return [];
+  const validRows: NormalizedPenalEntry[] = rows
+    .map((r) => ({
+      pc: (r.pc_number || '').trim(),
+      offense: cleanDescription(r.offense),
+      description: cleanDescription(r.description),
+      section: cleanTitleHeader(r.title_header),
+      classification: (r.classification || '').trim(),
+    }))
+    .filter((r) => r.offense.length > 0 && r.description.length > 10);
 
-  const allOffenses = validRows.map((r) => r.offense!.trim());
-  const allPcNumbers = validRows.map((r) => r.pc_number!.trim());
-  const allClasses = validRows.map((r) => r.classification?.trim() || '').filter(Boolean);
-  const allFines = validRows.map((r) => r.fine?.trim() || '').filter(Boolean);
+  if (validRows.length < 4) return [];
 
   const generated: AcademyQuestion[] = [];
   const sampled = shuffleArray(validRows).slice(0, Math.min(validRows.length, maxCount * 2));
+  const usedKeys = new Set<string>();
 
   for (let i = 0; i < sampled.length && generated.length < maxCount; i++) {
     const row = sampled[i];
-    const pc = row.pc_number!.trim();
-    const offense = row.offense!.trim();
-    const cls = row.classification?.trim();
-    const fine = row.fine?.trim();
-    const sentence = row.sentence?.trim();
-    const mode = i % 4;
+    const related = pickRelatedRows(row, validRows, 3);
+    if (related.length < 3) continue;
 
-    if (mode === 0 && cls && new Set(allClasses).size >= 3) {
-      const distractors = pickDistinctDistractors(allClasses, cls, 3);
-      if (distractors.length >= 2) {
-        const options = shuffleArray([cls, ...distractors]);
-        generated.push({
-          id: `pc-q-cls-${pc}-${i}`,
-          category: 'penal_code',
-          badge: `PC ${pc}`,
-          question: `What is the classification of "${offense}" (PC ${pc})?`,
-          options,
-          correctIndex: options.indexOf(cls),
-          explanation: `PC ${pc} (${offense}) is classified as ${cls}${fine ? `, Fine: ${fine}` : ''}${sentence ? `, Sentence: ${sentence}` : ''}.`,
-          source: 'Live Penal Code',
-        });
-        continue;
-      }
-    }
+    const mode = i % 3;
+    const shortBadge = row.section.length > 26 ? `${row.section.slice(0, 24)}...` : row.section;
 
-    if (mode === 1 && fine && new Set(allFines).size >= 4) {
-      const distractors = pickDistinctDistractors(allFines, fine, 3);
-      if (distractors.length === 3) {
-        const options = shuffleArray([fine, ...distractors]);
-        generated.push({
-          id: `pc-q-fine-${pc}-${i}`,
-          category: 'penal_code',
-          badge: `PC ${pc}`,
-          question: `What is the listed fine for "${offense}" (PC ${pc})?`,
-          options,
-          correctIndex: options.indexOf(fine),
-          explanation: `PC ${pc} (${offense}) carries a fine of ${fine}${sentence ? ` and sentence of ${sentence}` : ''}.`,
-          source: 'Live Penal Code',
-        });
-        continue;
-      }
-    }
+    // Mode 0: Description -> Name (using closely related distractors from the same section)
+    if (mode === 0) {
+      const key = `desc-${row.offense.toLowerCase()}`;
+      if (usedKeys.has(key)) continue;
+      usedKeys.add(key);
 
-    if (mode === 2) {
-      const distractors = pickDistinctDistractors(allPcNumbers, pc, 3);
-      if (distractors.length === 3) {
-        const options = shuffleArray([pc, ...distractors]);
-        generated.push({
-          id: `pc-q-num-${pc}-${i}`,
-          category: 'penal_code',
-          badge: 'PC Code',
-          question: `Which Penal Code number corresponds to "${offense}"?`,
-          options,
-          correctIndex: options.indexOf(pc),
-          explanation: `"${offense}" is PC ${pc}${cls ? ` (${cls})` : ''}.`,
-          source: 'Live Penal Code',
-        });
-        continue;
-      }
-    }
-
-    const distractors = pickDistinctDistractors(allOffenses, offense, 3);
-    if (distractors.length === 3) {
-      const options = shuffleArray([offense, ...distractors]);
+      const promptDesc = truncateClean(maskOffenseName(row.description, row.offense), 260);
+      const options = shuffleArray([row.offense, ...related.map((r) => r.offense)]);
       generated.push({
-        id: `pc-q-off-${pc}-${i}`,
+        id: `pc-q-desc-${i}`,
         category: 'penal_code',
-        badge: `PC ${pc}`,
-        question: `Which offense is listed under Penal Code ${pc}?`,
+        badge: shortBadge,
+        question: `Which offense or legal term matches this description?\n"${promptDesc}"`,
         options,
-        correctIndex: options.indexOf(offense),
-        explanation: `PC ${pc} is "${offense}"${cls ? ` (${cls})` : ''}${fine ? `, Fine: ${fine}` : ''}${sentence ? `, Sentence: ${sentence}` : ''}.`,
-        source: 'Live Penal Code',
+        correctIndex: options.indexOf(row.offense),
+        explanation: `${row.offense}: ${row.description}`,
+        source: row.section,
       });
+      continue;
     }
+
+    // Mode 1: Name -> Description (using closely related descriptions from the same section)
+    if (mode === 1) {
+      const key = `name-${row.offense.toLowerCase()}`;
+      if (usedKeys.has(key)) continue;
+      usedKeys.add(key);
+
+      const correctDesc = truncateClean(maskOffenseName(row.description, row.offense), 185);
+      const distractorDescs = related.map((r) =>
+        truncateClean(maskOffenseName(r.description, r.offense), 185)
+      );
+      if (new Set([correctDesc, ...distractorDescs]).size < 4) continue;
+
+      const options = shuffleArray([correctDesc, ...distractorDescs]);
+      generated.push({
+        id: `pc-q-name-${i}`,
+        category: 'penal_code',
+        badge: shortBadge,
+        question: `Which description accurately defines "${row.offense}"?`,
+        options,
+        correctIndex: options.indexOf(correctDesc),
+        explanation: `"${row.offense}" is defined as: ${row.description}`,
+        source: row.section,
+      });
+      continue;
+    }
+
+    // Mode 2: Difference Between Two Related Offenses / Definitions
+    const pair = related[0];
+    const extraA = related[1];
+    const extraB = related[2];
+    const pairKey = [row.offense.toLowerCase(), pair.offense.toLowerCase()].sort().join('::');
+    if (usedKeys.has(`diff-${pairKey}`)) continue;
+    usedKeys.add(`diff-${pairKey}`);
+
+    const descA = truncateClean(lowerFirst(maskOffenseName(row.description, row.offense)), 95);
+    const descB = truncateClean(lowerFirst(maskOffenseName(pair.description, pair.offense)), 95);
+    const descC = truncateClean(lowerFirst(maskOffenseName(extraA.description, extraA.offense)), 95);
+    const descD = truncateClean(lowerFirst(maskOffenseName(extraB.description, extraB.offense)), 95);
+
+    const correctOpt = `${row.offense}: ${descA} | ${pair.offense}: ${descB}`;
+    const swappedOpt = `${row.offense}: ${descB} | ${pair.offense}: ${descA}`;
+    const decoy1 = `${row.offense}: ${descC} | ${pair.offense}: ${descB}`;
+    const decoy2 = `${row.offense}: ${descA} | ${pair.offense}: ${descD}`;
+
+    if (new Set([correctOpt, swappedOpt, decoy1, decoy2]).size < 4) continue;
+
+    const options = shuffleArray([correctOpt, swappedOpt, decoy1, decoy2]);
+    generated.push({
+      id: `pc-q-diff-${i}`,
+      category: 'penal_code',
+      badge: 'Difference Check',
+      question: `What is the difference between "${row.offense}" and "${pair.offense}"?`,
+      options,
+      correctIndex: options.indexOf(correctOpt),
+      explanation: `${row.offense}: ${row.description} — vs. — ${pair.offense}: ${pair.description}`,
+      source: row.section,
+    });
   }
 
   return generated;

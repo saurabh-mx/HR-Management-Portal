@@ -14,7 +14,7 @@ const formatMessage = (text: string) => {
     const formattedLine = line
       .replace(/\*\*(.*?)\*\*/g, '<strong class="text-white font-bold">$1</strong>')
       .replace(/__(.*?)__/g, '<u class="underline-offset-2">$1</u>');
-      
+
     if (line.startsWith('# ')) {
       return (
         <h3 key={i} className="text-lg font-bold text-white mt-3 mb-1" dangerouslySetInnerHTML={{ __html: formattedLine.substring(2) }} />
@@ -56,13 +56,13 @@ export const Dashboard = () => {
   });
 
   const [selectedStrike, setSelectedStrike] = useState<any>(null);
-  const [selectedAnnouncement, setSelectedAnnouncement] = useState<any>(null);  useEffect(() => {
+  const [selectedAnnouncement, setSelectedAnnouncement] = useState<any>(null); useEffect(() => {
     async function fetchStats() {
       // 1. Total Personnel & Department Breakdown
       const { data: personnelData } = await supabase
         .from('employees')
         .select('department');
-      
+
       const deptCounts = {
         SASP: 0,
         SAPR: 0,
@@ -138,7 +138,7 @@ export const Dashboard = () => {
   }, []);
   return (
     <div className="p-8 space-y-8 bg-transparent min-h-full">
-      
+
       {/* Sleek Glassmorphic Header */}
       <div className="relative mb-8">
         <div className="py-2 flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
@@ -148,7 +148,7 @@ export const Dashboard = () => {
             </h1>
             <div className="w-16 h-1 bg-primary mt-2 mb-2 shadow-[0_0_15px_hsl(var(--brand-main)/0.8)] rounded-full"></div>
             <p className="text-sm text-slate-400 font-light tracking-wide flex items-center gap-2">
-              <Shield className="w-5 h-5 text-primary/70" /> 
+              <Shield className="w-5 h-5 text-primary/70" />
               {profile?.rank || "Patrol"} <span className="text-slate-600">|</span> <span className="text-primary/80">{profile?.badge_number || "000"}</span>
             </p>
           </div>
@@ -157,10 +157,10 @@ export const Dashboard = () => {
 
       {/* Stats Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <StatCard 
-          title="Total Personnel" 
-          value={stats.totalPersonnel} 
-          icon={Users} 
+        <StatCard
+          title="Total Personnel"
+          value={stats.totalPersonnel}
+          icon={Users}
           description="Active roster count"
           trend="neutral"
           hoverContent={
@@ -170,41 +170,41 @@ export const Dashboard = () => {
                 <span className="text-[10px] tracking-widest uppercase font-bold leading-none mb-0.5" style={{ color: '#999999' }}>SASP</span>
                 <span className="text-sm font-medium text-slate-200 leading-none">{stats.deptCounts.SASP}</span>
               </div>
-              
+
               {/* CONNECTOR 1 */}
               <div className="w-px h-2.5 bg-slate-500/50"></div>
-              
+
               {/* HORIZONTAL CONNECTOR */}
               <div className="w-[75%] h-px bg-slate-500/50"></div>
-              
+
               {/* PRONGS */}
               <div className="flex w-[75%] justify-between">
                 <div className="w-px h-2.5 bg-slate-500/50"></div>
                 <div className="w-px h-2.5 bg-slate-500/50"></div>
                 <div className="w-px h-2.5 bg-slate-500/50"></div>
               </div>
-              
+
               {/* LEVEL 2: LSPD, BCSO, SAPR */}
               <div className="flex w-full justify-between z-10 gap-1 px-1">
                 <div className="flex flex-col items-center justify-center py-0.5 w-[30%] rounded bg-slate-950/60 border border-[#1c4587]/50 shadow-inner">
                   <span className="text-[8px] uppercase font-bold leading-none mb-0.5" style={{ color: '#1c4587' }}>LSPD</span>
                   <span className="text-[11px] font-medium text-slate-200 leading-none">{stats.deptCounts.LSPD}</span>
                 </div>
-                
+
                 <div className="flex flex-col items-center justify-center py-0.5 w-[30%] rounded bg-slate-950/60 border border-[#d2b14b]/50 shadow-inner">
                   <span className="text-[8px] uppercase font-bold leading-none mb-0.5" style={{ color: '#d2b14b' }}>BCSO</span>
                   <span className="text-[11px] font-medium text-slate-200 leading-none">{stats.deptCounts.BCSO}</span>
                 </div>
-                
+
                 <div className="flex flex-col items-center justify-center py-0.5 w-[30%] rounded bg-slate-950/60 border border-[#008239]/50 shadow-inner">
                   <span className="text-[8px] uppercase font-bold leading-none mb-0.5" style={{ color: '#008239' }}>SAPR</span>
                   <span className="text-[11px] font-medium text-slate-200 leading-none">{stats.deptCounts.SAPR}</span>
                 </div>
               </div>
-              
+
               {/* CONNECTOR 2 */}
               <div className="w-px h-2.5 bg-slate-500/50"></div>
-              
+
               {/* LEVEL 3: Academy */}
               <div className="flex flex-col items-center justify-center py-0.5 px-4 rounded bg-slate-950/60 border border-[#938383]/50 shadow-inner z-10">
                 <span className="text-[9px] tracking-widest uppercase font-bold leading-none mb-0.5" style={{ color: '#938383' }}>Academy</span>
@@ -213,76 +213,75 @@ export const Dashboard = () => {
             </div>
           }
         />
-        <StatCard 
-          title="Active Strikes" 
-          value={stats.activeStrikes} 
-          icon={ShieldAlert} 
+        <StatCard
+          title="Active Strikes"
+          value={stats.activeStrikes}
+          icon={ShieldAlert}
           description="Issued disciplinary actions"
           trend="neutral"
           hoverContent={
             <div className="max-w-xs w-full">
               {stats.recentStrikes.length === 0 ? (
-                  <div className="text-xs text-slate-500 italic">No recent strikes.</div>
-                ) : (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto animated-scrollbar pr-1">
-                    {stats.recentStrikes.map(strike => (
-                      <div key={strike.id} className="text-xs border border-rose-900/30 bg-rose-950/20 p-2 rounded flex flex-col gap-1">
-                        <div className="flex justify-between items-start gap-1">
-                          <div 
-                            className="font-semibold text-slate-200 cursor-pointer hover:text-rose-400 hover:underline transition-colors w-fit shrink-0"
-                            onClick={() => setSelectedStrike(strike)}
-                          >
-                            {strike.name}
-                          </div>
-                          {strike.action_type && (
-                            <span className={`px-1.5 py-0.5 rounded text-[8px] uppercase font-bold tracking-wider whitespace-nowrap shrink-0 ${
-                              strike.action_type === 'Strike' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' : 
-                              strike.action_type === 'Verbal Warning' ? 'bg-primary/20 text-primary border border-primary/30' :
-                              'bg-orange-500/20 text-orange-400 border border-orange-500/30'
-                            }`}>
-                              {strike.action_type} {strike.action_type === 'Strike' && strike.strike_level ? `(${strike.strike_level})` : ''}
-                            </span>
-                          )}
+                <div className="text-xs text-slate-500 italic">No recent strikes.</div>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto animated-scrollbar pr-1">
+                  {stats.recentStrikes.map(strike => (
+                    <div key={strike.id} className="text-xs border border-rose-900/30 bg-rose-950/20 p-2 rounded flex flex-col gap-1">
+                      <div className="flex justify-between items-start gap-1">
+                        <div
+                          className="font-semibold text-slate-200 cursor-pointer hover:text-rose-400 hover:underline transition-colors w-fit shrink-0"
+                          onClick={() => setSelectedStrike(strike)}
+                        >
+                          {strike.name}
                         </div>
-                        <div className="text-slate-400 text-[11px] leading-tight break-words line-clamp-2">{strike.reason}</div>
-                        <div className="text-slate-500 text-[10px] mt-0.5">Issued by: {strike.issued_by}</div>
+                        {strike.action_type && (
+                          <span className={`px-1.5 py-0.5 rounded text-[8px] uppercase font-bold tracking-wider whitespace-nowrap shrink-0 ${strike.action_type === 'Strike' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
+                              strike.action_type === 'Verbal Warning' ? 'bg-primary/20 text-primary border border-primary/30' :
+                                'bg-orange-500/20 text-orange-400 border border-orange-500/30'
+                            }`}>
+                            {strike.action_type} {strike.action_type === 'Strike' && strike.strike_level ? `(${strike.strike_level})` : ''}
+                          </span>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                      <div className="text-slate-400 text-[11px] leading-tight break-words line-clamp-2">{strike.reason}</div>
+                      <div className="text-slate-500 text-[10px] mt-0.5">Issued by: {strike.issued_by}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           }
         />
-        <StatCard 
-          title="Personnel on LOA" 
-          value={stats.personnelOnLoa} 
-          icon={CalendarOff} 
+        <StatCard
+          title="Personnel on LOA"
+          value={stats.personnelOnLoa}
+          icon={CalendarOff}
           description="Currently on leave"
           trend="neutral"
           hoverContent={
             <div className="max-w-xs w-full">
               {stats.recentLoas.length === 0 ? (
-                  <div className="text-xs text-slate-500 italic">No approved LOAs.</div>
-                ) : (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto animated-scrollbar pr-1">
-                    {stats.recentLoas.filter(loa => loa.status === 'Approved').map(loa => (
-                      <div key={loa.id} className="text-xs border border-fuchsia-900/30 bg-fuchsia-950/20 p-2 rounded flex flex-col gap-1">
-                        <div className="font-semibold text-slate-200">{loa.officer_name}</div>
-                        <div className="text-slate-400 text-[11px] leading-tight break-words">{loa.reason}</div>
-                        <div className="text-slate-500 text-[10px] mt-0.5">
-                          {new Date(loa.start_date).toLocaleDateString()} - {new Date(loa.end_date).toLocaleDateString()}
-                        </div>
+                <div className="text-xs text-slate-500 italic">No approved LOAs.</div>
+              ) : (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto animated-scrollbar pr-1">
+                  {stats.recentLoas.filter(loa => loa.status === 'Approved').map(loa => (
+                    <div key={loa.id} className="text-xs border border-fuchsia-900/30 bg-fuchsia-950/20 p-2 rounded flex flex-col gap-1">
+                      <div className="font-semibold text-slate-200">{loa.officer_name}</div>
+                      <div className="text-slate-400 text-[11px] leading-tight break-words">{loa.reason}</div>
+                      <div className="text-slate-500 text-[10px] mt-0.5">
+                        {new Date(loa.start_date).toLocaleDateString()} - {new Date(loa.end_date).toLocaleDateString()}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           }
         />
-        <StatCard 
-          title="Meetings & Briefings" 
-          value={stats.recentMeetings.length} 
-          icon={Presentation} 
+        <StatCard
+          title="Meetings & Briefings"
+          value={stats.recentMeetings.length}
+          icon={Presentation}
           description="Upcoming department syncs"
           trend="neutral"
           hoverContent={
@@ -315,18 +314,18 @@ export const Dashboard = () => {
         {/* Activity Feed and Bulletins */}
         <div className="col-span-4 h-96 rounded-xl border border-primary/30 bg-slate-950/80 p-6 flex flex-col shadow-[0_5px_15px_rgba(0,0,0,0.5)]">
           <h3 className="text-xs font-bold tracking-widest uppercase text-primary/80 mb-4 border-b border-primary/30 pb-2">Recent Activity Feed</h3>
-          
+
           <div className="flex-1 overflow-y-auto animated-scrollbar pr-2 space-y-4">
             {/* Build activity feed dynamically */}
             {(() => {
               const isPrivileged = isHighCommandOrHR(profile);
-              
-              const filteredLoas = isPrivileged 
-                ? stats.recentLoas 
+
+              const filteredLoas = isPrivileged
+                ? stats.recentLoas
                 : stats.recentLoas.filter(l => l.status !== 'Pending Review' && l.status !== 'Pending');
-                
-              const filteredPromotions = isPrivileged 
-                ? stats.recentPromotions 
+
+              const filteredPromotions = isPrivileged
+                ? stats.recentPromotions
                 : stats.recentPromotions.filter(p => p.status !== 'Pending Review' && p.status !== 'Pending');
 
               return [
@@ -335,26 +334,26 @@ export const Dashboard = () => {
                 ...stats.recentAnnouncements.map(a => ({ id: `ann-${a.id}`, type: 'announcement', title: `Broadcast: ${a.title}`, desc: `By ${a.author}`, date: a.created_at || a.date, icon: Megaphone, color: 'text-sky-500', bg: 'bg-sky-500/10', border: 'border-sky-900/30' })),
                 ...filteredPromotions.map(p => ({ id: `promo-${p.id}`, type: 'promotion', title: `Rank Update (${p.status})`, desc: `${p.officer_name} to ${p.new_rank}`, date: p.created_at, icon: TrendingUp, color: 'text-emerald-500', bg: 'bg-emerald-500/10', border: 'border-emerald-900/30' }))
               ]
-              .filter(item => item.date) // Ensure date exists
-              .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-              .map(activity => (
-                <div key={activity.id} className={`flex items-start gap-4 p-3 rounded-lg border ${activity.border} ${activity.bg} backdrop-blur-sm transition-all hover:bg-slate-900/50`}>
-                  <div className={`p-2 rounded-full bg-slate-950/50 shadow-inner ${activity.border} border`}>
-                    <activity.icon className={`w-4 h-4 ${activity.color}`} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <h4 className="text-sm font-semibold text-slate-200 truncate">{activity.title}</h4>
-                      <span className="text-[10px] font-medium text-slate-500 whitespace-nowrap">
-                        {new Date(activity.date).toLocaleDateString()}
-                      </span>
+                .filter(item => item.date) // Ensure date exists
+                .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
+                .map(activity => (
+                  <div key={activity.id} className={`flex items-start gap-4 p-3 rounded-lg border ${activity.border} ${activity.bg} backdrop-blur-sm transition-all hover:bg-slate-900/50`}>
+                    <div className={`p-2 rounded-full bg-slate-950/50 shadow-inner ${activity.border} border`}>
+                      <activity.icon className={`w-4 h-4 ${activity.color}`} />
                     </div>
-                    <p className="text-xs text-slate-400 mt-0.5 truncate">{activity.desc}</p>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <h4 className="text-sm font-semibold text-slate-200 truncate">{activity.title}</h4>
+                        <span className="text-[10px] font-medium text-slate-500 whitespace-nowrap">
+                          {new Date(activity.date).toLocaleDateString()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5 truncate">{activity.desc}</p>
+                    </div>
                   </div>
-                </div>
-              ));
+                ));
             })()}
-            
+
             {(stats.recentStrikes.length + stats.recentLoas.length + stats.recentAnnouncements.length + stats.recentPromotions.length) === 0 && (
               <div className="h-full flex items-center justify-center text-slate-500 font-light italic">
                 No recent activity found.
@@ -365,7 +364,7 @@ export const Dashboard = () => {
         <div className="col-span-3 h-96 rounded-xl border border-rose-900/40 bg-slate-950/90 p-6 flex flex-col shadow-[0_5px_15px_rgba(0,0,0,0.5)] relative overflow-hidden">
           {/* Subtle glow in corner */}
           <div className="absolute -top-10 -right-10 w-40 h-40 bg-rose-900/20 rounded-full blur-2xl pointer-events-none"></div>
-          
+
           <h3 className="text-xs font-bold tracking-widest uppercase text-rose-500/90 mb-4 border-b border-rose-900/40 pb-2 flex items-center justify-between z-10">
             <span>Important Bulletins</span>
             <span className="flex h-2 w-2 relative">
@@ -373,24 +372,24 @@ export const Dashboard = () => {
               <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500"></span>
             </span>
           </h3>
-          
+
           <div className="flex-1 overflow-y-auto animated-scrollbar pr-2 space-y-4 z-10">
             {stats.recentAnnouncements.length > 0 ? (
               stats.recentAnnouncements
                 .map((bulletin) => {
                   const isBolo = bulletin.category === 'BOLO / Alert' || bulletin.category === 'Critical';
                   const isBriefing = bulletin.category === 'Shift Briefing';
-                  
+
                   const bgClass = isBolo ? 'bg-rose-950/30 hover:bg-rose-900/20' : isBriefing ? 'bg-blue-950/30 hover:bg-blue-900/20' : 'bg-slate-900/50 hover:bg-slate-800/50';
                   const borderClass = isBolo ? 'border-rose-900/50' : isBriefing ? 'border-blue-900/50' : 'border-slate-800';
                   const titleClass = isBolo ? 'text-rose-100' : isBriefing ? 'text-blue-100' : 'text-slate-200';
                   const textClass = isBolo ? 'text-rose-200/70' : isBriefing ? 'text-blue-200/70' : 'text-slate-400';
                   const metaClass = isBolo ? 'text-rose-500/70' : isBriefing ? 'text-blue-500/70' : 'text-slate-500';
                   const badgeClass = isBolo ? 'text-rose-400 bg-rose-500/20 border-rose-500/30' : isBriefing ? 'text-blue-400 bg-blue-500/20 border-blue-500/30' : 'text-primary bg-primary/20 border-primary/30';
-                  
+
                   return (
-                    <div 
-                      key={bulletin.id} 
+                    <div
+                      key={bulletin.id}
                       className={`p-4 rounded-lg border flex flex-col gap-2 cursor-pointer transition-all ${bgClass} ${borderClass}`}
                       onClick={() => setSelectedAnnouncement(bulletin)}
                     >
@@ -426,7 +425,7 @@ export const Dashboard = () => {
               <ShieldAlert className="w-5 h-5" /> Disciplinary Action Report
             </DialogTitle>
           </DialogHeader>
-          
+
           {selectedStrike && (
             <div className="space-y-5 pt-2">
               <div className="grid grid-cols-2 gap-4">
@@ -439,21 +438,20 @@ export const Dashboard = () => {
                   <p className="text-sm font-medium text-slate-300">{new Date(selectedStrike.created_at).toLocaleString()}</p>
                 </div>
               </div>
-              
+
               <div className="bg-slate-950/50 p-3 rounded-lg border border-slate-800 relative overflow-y-auto max-h-[300px] animated-scrollbar pr-2">
                 {selectedStrike.action_type && (
-                   <span className={`absolute top-3 right-3 px-2 py-1 rounded text-[10px] uppercase font-bold tracking-wider ${
-                          selectedStrike.action_type === 'Strike' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' : 
-                          selectedStrike.action_type === 'Verbal Warning' ? 'bg-primary/20 text-primary border border-primary/30' :
-                          'bg-orange-500/20 text-orange-400 border border-orange-500/30'
-                        }`}>
-                          {selectedStrike.action_type} {selectedStrike.action_type === 'Strike' && selectedStrike.strike_level ? `(${selectedStrike.strike_level})` : ''}
-                   </span>
+                  <span className={`absolute top-3 right-3 px-2 py-1 rounded text-[10px] uppercase font-bold tracking-wider ${selectedStrike.action_type === 'Strike' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
+                      selectedStrike.action_type === 'Verbal Warning' ? 'bg-primary/20 text-primary border border-primary/30' :
+                        'bg-orange-500/20 text-orange-400 border border-orange-500/30'
+                    }`}>
+                    {selectedStrike.action_type} {selectedStrike.action_type === 'Strike' && selectedStrike.strike_level ? `(${selectedStrike.strike_level})` : ''}
+                  </span>
                 )}
                 <h4 className="text-[10px] font-bold text-rose-500/70 uppercase tracking-widest mb-2">Infraction / Reason</h4>
                 <p className="text-sm text-slate-300 leading-relaxed font-light whitespace-pre-wrap md:pr-24">{selectedStrike.reason}</p>
               </div>
-              
+
               <div className="bg-slate-950/50 p-3 rounded-lg border border-slate-800 flex justify-between items-center">
                 <h4 className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Authorizing Command</h4>
                 <p className="text-sm font-medium text-slate-300">{selectedStrike.issued_by}</p>
@@ -471,7 +469,7 @@ export const Dashboard = () => {
               <Megaphone className="w-5 h-5" /> Official Announcement
             </DialogTitle>
           </DialogHeader>
-          
+
           {selectedAnnouncement && (
             <div className="space-y-5 pt-2">
               <div className="grid grid-cols-2 gap-4">
@@ -484,19 +482,18 @@ export const Dashboard = () => {
                   <p className="text-sm font-medium text-slate-300">{selectedAnnouncement.author}</p>
                 </div>
               </div>
-              
+
               <div className="bg-slate-950/50 p-3 rounded-lg border border-slate-800 relative">
-                 <span className={`absolute top-3 right-3 px-2 py-1 rounded text-[10px] uppercase font-bold tracking-wider ${
-                        selectedAnnouncement.category === 'Announcement' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' : 
-                        selectedAnnouncement.category === 'BOLO / Alert' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
-                        'bg-primary/20 text-primary border border-primary/30'
-                      }`}>
-                        {selectedAnnouncement.category}
-                 </span>
+                <span className={`absolute top-3 right-3 px-2 py-1 rounded text-[10px] uppercase font-bold tracking-wider ${selectedAnnouncement.category === 'Announcement' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' :
+                    selectedAnnouncement.category === 'BOLO / Alert' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' :
+                      'bg-primary/20 text-primary border border-primary/30'
+                  }`}>
+                  {selectedAnnouncement.category}
+                </span>
                 <h4 className="text-[10px] font-bold text-primary/70 uppercase tracking-widest mb-2">Subject / Title</h4>
                 <p className="text-base text-slate-200 font-medium md:pr-24">{selectedAnnouncement.title}</p>
               </div>
-              
+
               <div className="bg-slate-950/50 p-4 rounded-lg border border-slate-800 overflow-y-auto max-h-[400px] animated-scrollbar pr-2">
                 {(() => {
                   const parts = selectedAnnouncement.message.split('[IMAGE]=');
