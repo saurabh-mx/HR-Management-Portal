@@ -84,6 +84,10 @@ export function AppRoutes() {
             <Route path="/admin" element={<AdminPanel />} />
             <Route path="/documents" element={<DocumentsDashboard />} />
             <Route path="/cadet-academy" element={<CadetAcademy key={profile?.id || 'guest'} />} />
+            <Route path="/cadet-academy/short-forms" element={<CadetAcademy key={`${profile?.id || 'guest'}-short`} initialTab="short_forms" />} />
+            <Route path="/cadet-academy/10-codes" element={<CadetAcademy key={`${profile?.id || 'guest'}-codes`} initialTab="ten_codes" />} />
+            <Route path="/cadet-academy/priority-sequence" element={<CadetAcademy key={`${profile?.id || 'guest'}-priority`} initialTab="priority" />} />
+            <Route path="/cadet-academy/radio-calls" element={<CadetAcademy key={`${profile?.id || 'guest'}-radio`} initialTab="radio_calls" />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/audit-logs" element={<AuditLogs />} />
             <Route path="/sub-department" element={<SubDepartmentFeed />} />

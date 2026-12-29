@@ -16,6 +16,10 @@ import {
   ExternalLink,
   ArrowLeft,
   Lock,
+  BookMarked,
+  Radio,
+  ListOrdered,
+  PhoneCall,
 } from 'lucide-react';
 import { useAuth } from '@/auth/hooks/useAuth';
 import { canAccessCadetAcademy, canReviewCadetTests, isFTDMember } from '@/auth/roles/roleMatrix';
@@ -39,8 +43,12 @@ import {
 import { QuizRunner } from './components/QuizRunner';
 import { StudyDeck } from './components/StudyDeck';
 import { ResultsTracker } from './components/ResultsTracker';
+import { ShortFormsView } from './components/ShortFormsView';
+import { TenCodesView } from './components/TenCodesView';
+import { PrioritySequenceView } from './components/PrioritySequenceView';
+import { RadioCallsView } from './components/RadioCallsView';
 
-type AcademyTab = 'tests' | 'study' | 'results';
+type AcademyTab = 'tests' | 'study' | 'short_forms' | 'ten_codes' | 'priority' | 'radio_calls' | 'results';
 
 const CATEGORY_ICONS: Record<AcademyCategory, typeof GraduationCap> = {
   all: Sparkles,
@@ -50,13 +58,13 @@ const CATEGORY_ICONS: Record<AcademyCategory, typeof GraduationCap> = {
   penal_code: FileText,
 };
 
-export default function CadetAcademy() {
+export default function CadetAcademy({ initialTab = 'tests' }: { initialTab?: AcademyTab }) {
   const { profile } = useAuth();
   const hasAccess = canAccessCadetAcademy(profile);
   const canReviewAll = canReviewCadetTests(profile);
   const deptColor = getDepartmentColor(profile?.department || '');
 
-  const [activeTab, setActiveTab] = useState<AcademyTab>('tests');
+  const [activeTab, setActiveTab] = useState<AcademyTab>(initialTab);
   const [penalCodeRows, setPenalCodeRows] = useState<PenalCodeRow[]>([]);
   const [questionCount, setQuestionCount] = useState<number>(10);
 
@@ -330,6 +338,10 @@ export default function CadetAcademy() {
           {[
             { id: 'tests' as const, label: 'Practice & Tests', icon: ClipboardCheck },
             { id: 'study' as const, label: 'Study Flashcards', icon: Layers },
+            { id: 'short_forms' as const, label: 'Short Forms', icon: BookMarked },
+            { id: 'ten_codes' as const, label: '10-Codes', icon: Radio },
+            { id: 'priority' as const, label: 'Priority Sequence', icon: ListOrdered },
+            { id: 'radio_calls' as const, label: 'Radio Calls', icon: PhoneCall },
             { id: 'results' as const, label: canReviewAll ? 'Results & Cadet Log' : 'My Results', icon: Trophy },
           ].map((tab) => {
             const Icon = tab.icon;
@@ -453,6 +465,14 @@ export default function CadetAcademy() {
           onToggleMastered={handleToggleMastered}
         />
       )}
+
+      {activeTab === 'short_forms' && <ShortFormsView />}
+
+      {activeTab === 'ten_codes' && <TenCodesView />}
+
+      {activeTab === 'priority' && <PrioritySequenceView />}
+
+      {activeTab === 'radio_calls' && <RadioCallsView />}
 
       {activeTab === 'results' && (
         <ResultsTracker localAttempts={attempts} canReviewAll={canReviewAll} />
