@@ -11,7 +11,6 @@ export interface EmployeeRecord {
   rank?: string | null;
   badge_number?: string | null;
   discord_tag?: string | null;
-  claim_status?: string | null;
   status?: string | null;
   citizen_id?: string | null;
   phone_number?: string | null;
@@ -63,7 +62,6 @@ const EMPLOYEE_SAFE_COLUMNS = [
   'rank',
   'badge_number',
   'discord_tag',
-  'claim_status',
   'status',
   'citizen_id',
   'phone_number',
@@ -267,12 +265,16 @@ export async function authenticateAndResolveCaller(
     }
 
     if (resolvedOfficerId) {
-      const { data } = await supabaseAdmin
+      const { data, error: empError } = await supabaseAdmin
         .from('employees')
         .select(EMPLOYEE_SAFE_COLUMNS)
         .eq('id', resolvedOfficerId)
         .maybeSingle();
-      employee = (data as EmployeeRecord | null) ?? null;
+      if (empError) {
+        console.error('[api/chat] Employee lookup by id failed:', empError.message);
+        throw new HttpError(500, 'Failed to verify officer profile on the server.');
+      }
+      employee = (data as unknown as EmployeeRecord | null) ?? null;
     }
   } else {
     let discordId = '';
@@ -287,12 +289,16 @@ export async function authenticateAndResolveCaller(
     discordId = discordId.split('#')[0]?.trim() || '';
 
     if (discordId) {
-      const { data } = await supabaseAdmin
+      const { data, error: empError } = await supabaseAdmin
         .from('employees')
         .select(EMPLOYEE_SAFE_COLUMNS)
         .ilike('discord_tag', escapeLikePattern(discordId))
         .maybeSingle();
-      employee = (data as EmployeeRecord | null) ?? null;
+      if (empError) {
+        console.error('[api/chat] Employee lookup by discord_tag failed:', empError.message);
+        throw new HttpError(500, 'Failed to verify officer profile on the server.');
+      }
+      employee = (data as unknown as EmployeeRecord | null) ?? null;
     }
   }
 

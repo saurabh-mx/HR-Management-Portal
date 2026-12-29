@@ -114,7 +114,6 @@ function formatEmployeeDossier(
   if (includePrivateNotes) {
     return {
       ...profileBase,
-      claim_status: emp.claim_status || null,
       command_notes: emp.notes || null,
     };
   }
