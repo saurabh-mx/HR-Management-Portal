@@ -1,36 +1,13 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Send, Building, AlertCircle, ShieldAlert, Trash2, Plus, X, Edit2, Megaphone } from "lucide-react";
+import { Send, Building, AlertCircle, ShieldAlert, Trash2, Plus, X, Edit2, Megaphone, FileText } from "lucide-react";
 import { supabase } from '@/lib/supabase/supabaseClient';
 import { logAuditAction } from "@/lib/auditLogger";
 import { useAuth } from '@/auth/hooks/useAuth';
 import { isHighCommandOrHR } from '@/auth/roles/roleMatrix';
-
-interface SubDepartmentPost {
-  id: string;
-  sub_department: string;
-  author: string;
-  title: string;
-  message: string;
-  category: string;
-  created_at: string;
-}
-
-const deptColors: Record<string, { light: string, dark: string }> = {
-  'HEAT': { light: '#FDE8E8', dark: '#B83232' },
-  'FTD': { light: '#E8F1FC', dark: '#245A9B' },
-  'ASD': { light: '#E3F5F6', dark: '#00656B' },
-  'K9': { light: '#FFF4CC', dark: '#8A6800' },
-  'MEDIA TEAM': { light: '#F0E8F8', dark: '#5B2E8A' },
-  'DOC': { light: '#F1F3F5', dark: '#4B5563' },
-  'SBI': { light: '#FFF0DF', dark: '#9A4D00' },
-  'MEU': { light: '#EBEAF9', dark: '#37317F' },
-  'ALL': { light: '#E0E7FF', dark: '#4F46E5' } // Indigo for 'All'
-};
-
-const getDeptColors = (dept: string) => {
-  return deptColors[dept] || deptColors['ALL'];
-};
+import SubDepartmentDocuments from "./components/SubDepartmentDocuments";
+import { getDeptColors, type SubDepartmentPost } from "./utils/documents";
 
 const formatMessage = (text: string) => {
   if (!text) return null;
@@ -53,11 +30,20 @@ const formatMessage = (text: string) => {
 
 export default function SubDepartmentFeed() {
   const { profile, adminSafeMode } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const activeView: 'feed' | 'documents' = location.pathname.startsWith('/sub-department/documents')
+    ? 'documents'
+    : 'feed';
+  const queryDept = searchParams.get('dept')?.trim().toUpperCase() || '';
+
   const [posts, setPosts] = useState<SubDepartmentPost[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isSubDepartmentLead, setIsSubDepartmentLead] = useState(false);
   
-  const [selectedSubDept, setSelectedSubDept] = useState<string>("All");
+  const [selectedSubDept, setSelectedSubDept] = useState<string>(queryDept || "All");
+  const [hasQueryDept] = useState<boolean>(() => Boolean(queryDept));
   const [availableSubDepts, setAvailableSubDepts] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
   
@@ -65,6 +51,7 @@ export default function SubDepartmentFeed() {
   const [showSuggestions, setShowSuggestions] = useState(false);
 
   const [showForm, setShowForm] = useState(false);
+  const [showDocForm, setShowDocForm] = useState(false);
   const [newPost, setNewPost] = useState({ title: "", message: "", category: "Announcement" });
   const [authorName, setAuthorName] = useState("Command");
   const [postToDelete, setPostToDelete] = useState<string | null>(null);
@@ -76,14 +63,14 @@ export default function SubDepartmentFeed() {
       const admin = isHighCommandOrHR(profile);
       setIsAdmin(admin);
       
-      if (profile.sub_department && profile.sub_department !== 'N/A') {
+      if (!hasQueryDept && profile.sub_department && profile.sub_department !== 'N/A') {
         setSelectedSubDept(profile.sub_department);
       }
       
       fetchSubDepartments(admin);
     }
     fetchEmployees();
-  }, [profile]);
+  }, [profile, hasQueryDept]);
 
   async function fetchEmployees() {
     const { data } = await supabase.from('employees').select('name, badge_number, rank, department, sub_department, led_sub_departments, cert_asd, cert_heat, cert_k9, cert_meu, cert_fto, cert_cid');
@@ -250,8 +237,16 @@ export default function SubDepartmentFeed() {
 
   const canPost = isAdmin || isSubDepartmentLead;
   const currentColors = getDeptColors(selectedSubDept);
+  const ledSubDepartments = useMemo(() => profile?.led_sub_departments || [], [profile]);
+  const manageableSubDepts = useMemo(
+    () => (isAdmin ? availableSubDepts : availableSubDepts.filter((d) => ledSubDepartments.includes(d))),
+    [isAdmin, availableSubDepts, ledSubDepartments]
+  );
+
+  const feedPosts = useMemo(() => posts.filter((post) => post.category !== 'Document'), [posts]);
+  const departmentDocs = useMemo(() => posts.filter((post) => post.category === 'Document'), [posts]);
   
-  const filteredPosts = posts.filter(post => selectedCategory === "All" || post.category === selectedCategory);
+  const filteredPosts = feedPosts.filter(post => selectedCategory === "All" || post.category === selectedCategory);
   const displayPosts = [...filteredPosts].sort((a, b) => {
     if (selectedCategory === "All") {
       if (a.category === "Announcement" && b.category !== "Announcement") return -1;
@@ -259,6 +254,16 @@ export default function SubDepartmentFeed() {
     }
     return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
   });
+
+  const handleSwitchView = (view: 'feed' | 'documents') => {
+    const basePath = view === 'documents' ? '/sub-department/documents' : '/sub-department';
+    const nextUrl = selectedSubDept !== 'All'
+      ? `${basePath}?dept=${encodeURIComponent(selectedSubDept)}`
+      : basePath;
+    setShowForm(false);
+    setShowDocForm(false);
+    navigate(nextUrl);
+  };
 
   return (
     <div className="p-8 space-y-8 bg-transparent min-h-full">
@@ -268,16 +273,25 @@ export default function SubDepartmentFeed() {
           <div>
             <h1 className="text-4xl font-extrabold tracking-tight text-white flex items-center gap-4">
               <div className="p-2.5 bg-slate-800/50 rounded-xl border border-slate-700/50 backdrop-blur-md shadow-inner">
-                <Building className="w-7 h-7 text-indigo-400" />
+                {activeView === 'documents' ? (
+                  <FileText className="w-7 h-7 text-indigo-400" />
+                ) : (
+                  <Building className="w-7 h-7 text-indigo-400" />
+                )}
               </div>
-              Sub-Department <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-indigo-600">Feed</span>
+              Sub-Department{' '}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-indigo-600">
+                {activeView === 'documents' ? 'Documents' : 'Feed'}
+              </span>
             </h1>
             <p className="text-sm text-slate-400 font-medium tracking-wide mt-3 ml-2">
-              Stay updated with specialized announcements, strikes, and responses.
+              {activeView === 'documents'
+                ? 'Keep SOPs, guides, templates, and reference links organized for each department.'
+                : 'Stay updated with specialized announcements, strikes, and responses.'}
             </p>
           </div>
           
-          {canPost && selectedSubDept !== "All" && (
+          {activeView === 'feed' && canPost && selectedSubDept !== "All" && (
             <button 
               onClick={() => {
                 if (showForm) resetForm();
@@ -295,6 +309,57 @@ export default function SubDepartmentFeed() {
               <span>{showForm ? "Cancel" : "Create Post"}</span>
             </button>
           )}
+
+          {activeView === 'documents' && manageableSubDepts.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowDocForm(true)}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold transition-all duration-300 shadow-xl border hover:-translate-y-0.5"
+              style={{
+                backgroundColor: currentColors.dark,
+                color: currentColors.light,
+                borderColor: currentColors.light + '40',
+                boxShadow: `0 10px 25px -5px ${currentColors.dark}80`
+              }}
+            >
+              <Plus className="w-5 h-5" />
+              <span>{selectedSubDept !== 'All' ? `Add ${selectedSubDept} Doc` : 'Add Document'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Feed vs Documents Page Switcher */}
+        <div className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-slate-950/90 backdrop-blur-xl border border-white/10 shadow-lg">
+          <button
+            type="button"
+            onClick={() => handleSwitchView('feed')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+              activeView === 'feed'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <Megaphone className="w-3.5 h-3.5" />
+            Feed
+            <span className={`px-1.5 py-0.5 rounded text-[10px] ${activeView === 'feed' ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-300'}`}>
+              {feedPosts.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSwitchView('documents')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-all ${
+              activeView === 'documents'
+                ? 'bg-indigo-600 text-white shadow-md'
+                : 'text-slate-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            Documents
+            <span className={`px-1.5 py-0.5 rounded text-[10px] ${activeView === 'documents' ? 'bg-white/20 text-white' : 'bg-slate-800 text-slate-300'}`}>
+              {departmentDocs.length}
+            </span>
+          </button>
         </div>
 
         {/* Custom Tab Navigation */}
@@ -337,24 +402,59 @@ export default function SubDepartmentFeed() {
           </div>
         </div>
 
-        {/* Category Filter */}
-        <div className="flex w-full overflow-x-auto gap-2 pb-2 mt-4 scrollbar-none">
-           {['All', 'Announcement', 'Departmental Strike', 'Response'].map(cat => (
-             <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-4 py-1.5 rounded-full text-xs font-bold tracking-wide transition-all duration-300 border
-                  ${selectedCategory === cat 
-                    ? 'bg-slate-700 text-white shadow-md border-slate-600' 
-                    : 'bg-slate-900/50 text-slate-400 hover:text-slate-200 hover:bg-slate-800 border-transparent'
-                  }`}
-             >
-               {cat === 'All' ? 'All Posts' : cat}
-             </button>
-           ))}
-        </div>
+        {/* Category Filter (Feed View Only) */}
+        {activeView === 'feed' && (
+          <div className="flex w-full overflow-x-auto gap-2 pb-2 mt-4 scrollbar-none">
+             {['All', 'Announcement', 'Departmental Strike', 'Response'].map(cat => (
+               <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-4 py-1.5 rounded-full text-xs font-bold tracking-wide transition-all duration-300 border
+                    ${selectedCategory === cat 
+                      ? 'bg-slate-700 text-white shadow-md border-slate-600' 
+                      : 'bg-slate-900/50 text-slate-400 hover:text-slate-200 hover:bg-slate-800 border-transparent'
+                    }`}
+               >
+                 {cat === 'All' ? 'All Posts' : cat}
+               </button>
+             ))}
+          </div>
+        )}
       </div>
 
+      {activeView === 'documents' ? (
+        <SubDepartmentDocuments
+          documents={departmentDocs}
+          selectedSubDept={selectedSubDept}
+          availableSubDepts={availableSubDepts}
+          manageableSubDepts={manageableSubDepts}
+          authorName={authorName}
+          isAdmin={isAdmin}
+          adminSafeMode={adminSafeMode}
+          ledSubDepartments={ledSubDepartments}
+          onSelectSubDept={(dept) => setSelectedSubDept(dept)}
+          onDocCreated={(doc) => {
+            if (selectedSubDept !== 'All' && doc.sub_department !== selectedSubDept) {
+              setSelectedSubDept(doc.sub_department);
+              return;
+            }
+            setPosts((prev) => [doc, ...prev]);
+          }}
+          onDocUpdated={(updated) => {
+            if (selectedSubDept !== 'All' && updated.sub_department !== selectedSubDept) {
+              setSelectedSubDept(updated.sub_department);
+              return;
+            }
+            setPosts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+          }}
+          onDocDeleted={(id) => {
+            setPosts((prev) => prev.filter((p) => p.id !== id));
+          }}
+          isFormOpen={showDocForm}
+          onFormOpenChange={setShowDocForm}
+        />
+      ) : (
+      <>
       {/* Creator Form */}
       {canPost && (
         <div className={`grid transition-[grid-template-rows,opacity,margin] duration-500 ease-in-out ${showForm ? 'grid-rows-[1fr] opacity-100 mb-8 mt-4' : 'grid-rows-[0fr] opacity-0 mb-0 mt-0'}`}>
@@ -574,6 +674,8 @@ export default function SubDepartmentFeed() {
           })
         )}
       </div>
+      </>
+      )}
       
       {/* Delete Confirmation Modal */}
       {postToDelete && (
