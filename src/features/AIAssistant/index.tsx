@@ -44,8 +44,8 @@ const TIER_META: Record<
     badgeClass: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
     suggestions: [
       'Show my dossier, digital ID & bodycam links',
-      'What is my current strike & warning summary?',
-      'Check my LOA request status',
+      'What is the difference between Terry v. Ohio & Chimel?',
+      'Explain the 4th Amendment & State Impound SOP',
       'Look up speeding in the penal code',
     ],
   },
@@ -80,6 +80,7 @@ const TOOL_LABELS: Record<string, string> = {
   getMyHRRequests: 'Checking your HR tickets',
   getMySOIApplications: 'Checking your SOI applications',
   searchPortalResources: 'Searching portal resources',
+  searchDepartmentDocs: 'Reading SOP, Case Law & Amendments',
   searchOfficers: 'Searching personnel roster',
   getOfficerDossier: 'Loading officer dossier',
   queryLOARequests: 'Querying LOA requests',

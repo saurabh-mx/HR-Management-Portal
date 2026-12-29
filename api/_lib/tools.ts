@@ -10,6 +10,7 @@ import {
   type EmployeeRecord,
   type ResolvedCaller,
 } from './rbac.js';
+import { searchDepartmentKnowledge } from './knowledgeBase.js';
 
 interface StrikeRow {
   id: string;
@@ -432,7 +433,7 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
       inputSchema: z.object({
         resource: z.enum(['announcements', 'meetings', 'penal_code', 'uniform_guide']),
         query: z.string().optional().describe('Optional search keyword (e.g. offense name or PC code).'),
-        limit: z.number().int().min(1).max(25).optional(),
+        limit: z.number().int().min(1).max(40).optional(),
       }),
       execute: async ({ resource, query, limit = 10 }) => {
         const search = query?.trim();
@@ -506,6 +507,45 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
           return { error: 'Unable to load uniform guide.' };
         }
         return { resource, items: data || [], page_link: '/documents' };
+      },
+    }),
+
+    searchDepartmentDocs: tool({
+      description:
+        'Search official SASP department documentation available to all officers: SOPs (Miranda, Chase, Use of Force, Boosting, Racing/Code Amber, General Equipment, Criminal Response Table), Engagement Rules & Cadet Restrictions, State Impound SOP, Robbery Handbook (Tiers 1–5 & Universal Protocols), all 16 DOJ Case Laws, all 10 Constitutional Amendments, 10-Codes/Codes & Signals, Priority Call Sequence, Radio Call Formats, and Short Forms.',
+      inputSchema: z.object({
+        topic: z
+          .enum([
+            'all',
+            'sop',
+            'case_law',
+            'amendments',
+            'robbery_handbook',
+            'engagement_rules',
+            'state_impound',
+            'ten_codes',
+            'priority_sequence',
+            'radio_calls',
+            'short_forms',
+          ])
+          .optional()
+          .describe('Specific document section to read, or "all" to search across everything.'),
+        query: z
+          .string()
+          .optional()
+          .describe('Keywords such as "Terry", "4th amendment", "Code Amber", "state impound", "Fleeca", "10-72", etc.'),
+      }),
+      execute: async ({ topic = 'all', query }) => {
+        const docs = searchDepartmentKnowledge(topic, query);
+        return {
+          total_docs_returned: docs.length,
+          documents: docs.map((doc) => ({
+            topic: doc.topic,
+            title: doc.title,
+            content: doc.content,
+            link: doc.link,
+          })),
+        };
       },
     }),
   };
