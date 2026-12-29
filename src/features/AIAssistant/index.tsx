@@ -94,6 +94,22 @@ const TOOL_LABELS: Record<string, string> = {
   queryFailedLoginAttempts: 'Inspecting failed login attempts',
 };
 
+function getReadableErrorMessage(error: Error): string {
+  const raw = (error.message || '').trim();
+  if (!raw) {
+    return 'Unable to reach the AI assistant right now. Please try again.';
+  }
+  try {
+    const parsed = JSON.parse(raw) as { error?: unknown };
+    if (typeof parsed.error === 'string' && parsed.error.trim()) {
+      return parsed.error.trim().slice(0, 260);
+    }
+  } catch {
+    // Plain-text error message
+  }
+  return raw.slice(0, 260);
+}
+
 export function AIAssistant() {
   const { profile } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
@@ -368,8 +384,8 @@ export function AIAssistant() {
 
                 {error && (
                   <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 flex items-start justify-between gap-3">
-                    <p className="text-xs text-rose-300 leading-relaxed">
-                      Unable to reach the AI assistant right now. Ensure your session is active and the server environment is configured.
+                    <p className="text-xs text-rose-300 leading-relaxed break-words">
+                      {getReadableErrorMessage(error)}
                     </p>
                     <button
                       type="button"

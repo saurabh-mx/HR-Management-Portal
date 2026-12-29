@@ -1,3 +1,4 @@
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import {
   ToolLoopAgent,
   createAgentUIStreamResponse,
@@ -14,8 +15,46 @@ import {
 } from './_lib/rbac.js';
 import { buildRbacTools } from './_lib/tools.js';
 
-const DEFAULT_MODEL = 'google/gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-2.5-flash';
 const MAX_MESSAGES = 20;
+
+function resolveGeminiModel() {
+  const apiKey =
+    process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim();
+
+  if (!apiKey) {
+    throw new HttpError(
+      500,
+      'Missing GOOGLE_GENERATIVE_AI_API_KEY on the server. Add your free Google AI Studio key in Vercel Environment Variables and redeploy.'
+    );
+  }
+
+  const rawModelId =
+    process.env.GEMINI_MODEL?.trim() ||
+    process.env.AI_GATEWAY_MODEL?.trim() ||
+    DEFAULT_MODEL;
+  // Normalize accidental "google/gemini-..." prefix from previous AI Gateway config
+  const modelId = rawModelId.startsWith('google/') ? rawModelId.slice('google/'.length) : rawModelId;
+  const google = createGoogleGenerativeAI({ apiKey });
+  return google(modelId);
+}
+
+function formatSafeStreamError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error || '');
+  const lower = raw.toLowerCase();
+
+  if (lower.includes('api key') || lower.includes('api_key_invalid') || lower.includes('unauthenticated')) {
+    return 'Gemini API key is invalid or rejected. Check GOOGLE_GENERATIVE_AI_API_KEY in Vercel and redeploy.';
+  }
+  if (lower.includes('quota') || lower.includes('rate limit') || lower.includes('429') || lower.includes('resource_exhausted')) {
+    return 'Gemini API rate limit or free-tier quota reached. Please wait a moment and try again.';
+  }
+  if (lower.includes('not found') || lower.includes('not_found')) {
+    return 'Configured Gemini model was not found. Set GEMINI_MODEL to gemini-2.5-flash.';
+  }
+  return 'The AI assistant encountered an error while generating a response. Please try again.';
+}
 
 function extractLatestUserText(messages: UIMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -106,20 +145,14 @@ export async function POST(request: Request): Promise<Response> {
       return Response.json({ error: 'Invalid chat message format.' }, { status: 400 });
     }
 
-    const modelId = process.env.AI_GATEWAY_MODEL?.trim() || DEFAULT_MODEL;
-    if (!modelId.includes('/')) {
-      throw new HttpError(
-        500,
-        'AI_GATEWAY_MODEL must use a valid provider/model ID (e.g. google/gemini-2.5-flash).'
-      );
-    }
+    const model = resolveGeminiModel();
 
     const latestPrompt = extractLatestUserText(validated.data);
     void logAiQueryAudit(supabaseAdmin, caller, latestPrompt);
 
     const tools = buildRbacTools(caller, supabaseAdmin);
     const agent = new ToolLoopAgent({
-      model: modelId,
+      model,
       instructions: buildSystemInstructions(caller),
       tools,
       stopWhen: isStepCount(6),
@@ -129,6 +162,10 @@ export async function POST(request: Request): Promise<Response> {
       agent,
       uiMessages: validated.data,
       abortSignal: request.signal,
+      onError: (streamError) => {
+        console.error('[api/chat] Stream error:', streamError);
+        return formatSafeStreamError(streamError);
+      },
       headers: {
         'Cache-Control': 'no-store',
         'X-RBAC-Tier': caller.tier,
