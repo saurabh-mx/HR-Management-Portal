@@ -15,8 +15,13 @@ import {
 } from './_lib/rbac.js';
 import { buildRbacTools } from './_lib/tools.js';
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const MAX_MESSAGES = 20;
+
+const RETIRED_MODEL_ALIASES: Record<string, string> = {
+  'gemini-2.5-flash': 'gemini-3.5-flash-lite',
+  'gemini-2.5-pro': 'gemini-3.8-flash',
+};
 
 function resolveGeminiModel() {
   const apiKey =
@@ -35,14 +40,27 @@ function resolveGeminiModel() {
     process.env.AI_GATEWAY_MODEL?.trim() ||
     DEFAULT_MODEL;
   // Normalize accidental "google/gemini-..." prefix from previous AI Gateway config
-  const modelId = rawModelId.startsWith('google/') ? rawModelId.slice('google/'.length) : rawModelId;
+  const stripped = rawModelId.startsWith('google/') ? rawModelId.slice('google/'.length) : rawModelId;
+  // Map retired Gemini 2.5 IDs (shut down Dec 1, 2026) to active replacements
+  const modelId = RETIRED_MODEL_ALIASES[stripped] || stripped;
   const google = createGoogleGenerativeAI({ apiKey });
   return google(modelId);
 }
 
-function formatSafeStreamError(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error || '');
-  const lower = raw.toLowerCase();
+function redactSecrets(text: string): string {
+  return text
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_KEY]')
+    .replace(/Bearer\s+[0-9A-Za-z._-]+/gi, 'Bearer [REDACTED]')
+    .replace(/eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+/g, '[REDACTED_JWT]');
+}
+
+function formatSafeStreamError(error: unknown, isAdmin: boolean): string {
+  const errObj = error as { statusCode?: number; status?: number; responseBody?: string; message?: string } | null;
+  const status = errObj?.statusCode ?? errObj?.status;
+  const message = error instanceof Error ? error.message : String(error || '');
+  const responseBody = typeof errObj?.responseBody === 'string' ? errObj.responseBody : '';
+  const combined = `${message} ${responseBody}`;
+  const lower = combined.toLowerCase();
 
   if (lower.includes('api key') || lower.includes('api_key_invalid') || lower.includes('unauthenticated')) {
     return 'Gemini API key is invalid or rejected. Check GOOGLE_GENERATIVE_AI_API_KEY in Vercel and redeploy.';
@@ -51,8 +69,25 @@ function formatSafeStreamError(error: unknown): string {
     return 'Gemini API rate limit or free-tier quota reached. Please wait a moment and try again.';
   }
   if (lower.includes('not found') || lower.includes('not_found')) {
-    return 'Configured Gemini model was not found. Set GEMINI_MODEL to gemini-2.5-flash.';
+    return 'Configured Gemini model was not found. Set GEMINI_MODEL to gemini-3.5-flash-lite.';
   }
+
+  if (isAdmin) {
+    let detail = message || 'Unknown error';
+    if (responseBody) {
+      try {
+        const parsed = JSON.parse(responseBody) as { error?: { message?: string } | string };
+        const bodyMsg =
+          typeof parsed.error === 'string' ? parsed.error : parsed.error?.message;
+        if (bodyMsg) detail = bodyMsg;
+      } catch {
+        // Keep message as-is
+      }
+    }
+    const prefix = status ? `[${status}] ` : '';
+    return redactSecrets(`${prefix}${detail}`).slice(0, 240);
+  }
+
   return 'The AI assistant encountered an error while generating a response. Please try again.';
 }
 
@@ -164,7 +199,7 @@ export async function POST(request: Request): Promise<Response> {
       abortSignal: request.signal,
       onError: (streamError) => {
         console.error('[api/chat] Stream error:', streamError);
-        return formatSafeStreamError(streamError);
+        return formatSafeStreamError(streamError, caller.tier === 'admin');
       },
       headers: {
         'Cache-Control': 'no-store',
