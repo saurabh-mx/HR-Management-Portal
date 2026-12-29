@@ -18,11 +18,12 @@ import AuditLogs from "@/features/AdminPanel/AuditLogs";
 import SubDepartmentFeed from "@/features/SubDepartment";
 import IdentityCard from "@/features/Identity";
 import BodycamOverlay from "@/features/Bodycam";
+import CadetAcademy from "@/features/CadetAcademy";
 import ForcePasswordChange from "@/auth/components/ForcePasswordChange";
 import PendingApprovalScreen from "@/auth/components/PendingApprovalScreen";
 
 export function AppRoutes() {
-  const { session, loading, logout, officerAuthFlow, officerFlowData, setOfficerAuthFlow } = useAuth();
+  const { session, profile, loading, logout, officerAuthFlow, officerFlowData, setOfficerAuthFlow } = useAuth();
 
   if (loading) {
     return <div className="min-h-screen bg-slate-950 flex items-center justify-center text-emerald-500">Establishing Secure Connection...</div>;
@@ -82,6 +83,7 @@ export function AppRoutes() {
             <Route path="/hr-requests" element={<HRRequestsDashboard />} />
             <Route path="/admin" element={<AdminPanel />} />
             <Route path="/documents" element={<DocumentsDashboard />} />
+            <Route path="/cadet-academy" element={<CadetAcademy key={profile?.id || 'guest'} />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/audit-logs" element={<AuditLogs />} />
             <Route path="/sub-department" element={<SubDepartmentFeed />} />
