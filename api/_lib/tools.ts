@@ -512,11 +512,13 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
 
     searchDepartmentDocs: tool({
       description:
-        'Search official SASP department documentation available to all officers: SOPs (Miranda, Chase, Use of Force, Boosting, Racing/Code Amber, General Equipment, Criminal Response Table), Engagement Rules & Cadet Restrictions, State Impound SOP, Robbery Handbook (Tiers 1–5 & Universal Protocols), all 16 DOJ Case Laws, all 10 Constitutional Amendments, 10-Codes/Codes & Signals, Priority Call Sequence, Radio Call Formats, and Short Forms.',
+        'Search official SASP department documentation available to all officers. ALWAYS pick the narrowest matching `topic` so answers stay exact and never mix unrelated sections. Live editable documents: "pursuit_codes" (CODE GREEN/AMBER/RED from portal_content) and "response_codes" (from portal_content). Static documents: "sop", "case_law" (16 DOJ Case Laws), "amendments" (Bill of Rights 1–10), "robbery_handbook" (Tiers 1–5 & Universal Protocols), "engagement_rules" (City Limits & Cadet Restrictions), "state_impound", "ten_codes", "priority_sequence", "radio_calls", "short_forms".',
       inputSchema: z.object({
         topic: z
           .enum([
             'all',
+            'pursuit_codes',
+            'response_codes',
             'sop',
             'case_law',
             'amendments',
@@ -529,22 +531,119 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
             'short_forms',
           ])
           .optional()
-          .describe('Specific document section to read, or "all" to search across everything.'),
+          .describe('Choose the exact topic asked by the user. Use "all" only if the topic is unclear.'),
         query: z
           .string()
           .optional()
-          .describe('Keywords such as "Terry", "4th amendment", "Code Amber", "state impound", "Fleeca", "10-72", etc.'),
+          .describe('Specific keywords such as "pursuit codes", "CODE AMBER", "Terry v. Ohio", "4th amendment", "state impound", "Fleeca".'),
       }),
       execute: async ({ topic = 'all', query }) => {
-        const docs = searchDepartmentKnowledge(topic, query);
+        const qLower = (query || '').trim().toLowerCase();
+        const wantsPursuit =
+          topic === 'pursuit_codes' ||
+          qLower.includes('pursuit code') ||
+          qLower.includes('code green') ||
+          qLower.includes('code amber') ||
+          qLower.includes('code red');
+        const wantsResponse =
+          topic === 'response_codes' || qLower.includes('response code');
+
+        const liveKeys: string[] = [];
+        if (topic === 'pursuit_codes' || (topic === 'all' && wantsPursuit)) {
+          liveKeys.push('sop_pursuit_codes');
+        }
+        if (topic === 'response_codes' || (topic === 'all' && wantsResponse)) {
+          liveKeys.push('sop_response_codes');
+        }
+
+        const liveDocs: Array<{
+          topic: string;
+          title: string;
+          content: string;
+          link: string;
+          live_document: true;
+        }> = [];
+
+        if (liveKeys.length > 0) {
+          const { data: rows, error } = await supabaseAdmin
+            .from('portal_content')
+            .select('key, data')
+            .in('key', liveKeys);
+
+          if (error) {
+            console.error('[ai-tools] portal_content lookup failed:', error.message);
+          }
+
+          for (const row of rows || []) {
+            const items = Array.isArray(row.data) ? row.data : [];
+            if (row.key === 'sop_pursuit_codes' && items.length > 0) {
+              const formatted = items
+                .map((item: { cond?: string; desc?: string }) => `- ${item.cond || 'Code'}: ${item.desc || ''}`)
+                .join('\n');
+              liveDocs.push({
+                topic: 'pursuit_codes',
+                title: 'SASP SOP — Pursuit Codes (Live Official Document)',
+                content: formatted,
+                link: '/documents',
+                live_document: true,
+              });
+            }
+            if (row.key === 'sop_response_codes' && items.length > 0) {
+              const formatted = items
+                .map((item: { code?: string; desc?: string }) => `- ${item.code || 'Code'}: ${item.desc || ''}`)
+                .join('\n');
+              liveDocs.push({
+                topic: 'response_codes',
+                title: 'SASP SOP — Response Codes & Meanings (Live Official Document)',
+                content: formatted,
+                link: '/documents',
+                live_document: true,
+              });
+            }
+          }
+        }
+
+        // Strict precision: when user asked explicitly for Pursuit Codes or Response Codes
+        // and we have the live document, return ONLY that exact document.
+        if (topic === 'pursuit_codes' || topic === 'response_codes') {
+          return {
+            total_docs_returned: liveDocs.length,
+            documents: liveDocs,
+            note:
+              liveDocs.length === 0
+                ? 'No live entries were found in portal_content for this section.'
+                : 'Return ONLY the exact entries above without mixing in unrelated 10-codes or other SOP sections.',
+          };
+        }
+
+        const isExactPursuitQuery =
+          qLower === 'pursuit codes' ||
+          qLower === 'pursuit code' ||
+          qLower === 'code green' ||
+          qLower === 'code red';
+        const isExactResponseQuery =
+          qLower === 'response codes' || qLower === 'response code';
+
+        if ((isExactPursuitQuery || isExactResponseQuery) && liveDocs.length > 0) {
+          return {
+            total_docs_returned: liveDocs.length,
+            documents: liveDocs,
+            note: 'Return ONLY the exact entries above without mixing in unrelated 10-codes or other SOP sections.',
+          };
+        }
+
+        const staticDocs = searchDepartmentKnowledge(topic, query).map((doc) => ({
+          topic: doc.topic,
+          title: doc.title,
+          content: doc.content,
+          link: doc.link,
+          live_document: false as const,
+        }));
+
+        const combined = [...liveDocs, ...staticDocs];
         return {
-          total_docs_returned: docs.length,
-          documents: docs.map((doc) => ({
-            topic: doc.topic,
-            title: doc.title,
-            content: doc.content,
-            link: doc.link,
-          })),
+          total_docs_returned: combined.length,
+          documents: combined,
         };
       },
     }),

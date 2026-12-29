@@ -1,5 +1,7 @@
 export type DocTopic =
   | 'sop'
+  | 'pursuit_codes'
+  | 'response_codes'
   | 'case_law'
   | 'amendments'
   | 'robbery_handbook'
@@ -382,11 +384,11 @@ export function searchDepartmentKnowledge(
       const hayContent = doc.content.toLowerCase();
       let score = 0;
 
-      if (hayTitle.includes(rawQuery)) score += 10;
+      if (hayTitle.includes(rawQuery)) score += 12;
       if (hayContent.includes(rawQuery)) score += 6;
 
       for (const token of tokens) {
-        if (hayTitle.includes(token)) score += 4;
+        if (hayTitle.includes(token)) score += 5;
         if (hayKeywords.includes(token)) score += 3;
         if (hayContent.includes(token)) score += 1;
       }
@@ -396,5 +398,12 @@ export function searchDepartmentKnowledge(
     .filter((entry) => entry.score > 0)
     .sort((a, b) => b.score - a.score);
 
-  return scored.length > 0 ? scored.map((entry) => entry.doc) : pool.slice(0, 4);
+  if (scored.length === 0) {
+    return [];
+  }
+
+  // Keep results strictly focused so the assistant does not mix unrelated sections
+  const topScore = scored[0].score;
+  const focused = scored.filter((entry) => entry.score >= topScore * 0.65).slice(0, 2);
+  return focused.map((entry) => entry.doc);
 }
