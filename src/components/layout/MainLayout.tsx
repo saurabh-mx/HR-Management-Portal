@@ -5,6 +5,7 @@ import { LogOut, User, ChevronDown, ShieldCheck, Shield, Menu } from "lucide-rea
 import { useAuth } from '@/auth/hooks/useAuth';
 import { getDepartmentColor, hexToRgba } from '@/styles/theme';
 import { imageService } from "@/lib/imageService";
+import { AIAssistant } from '@/features/AIAssistant';
 
 export default function MainLayout() {
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -188,6 +189,8 @@ export default function MainLayout() {
           <Outlet />
         </main>
       </div>
+
+      <AIAssistant key={profile?.id || 'anon'} />
     </div>
   );
 }
