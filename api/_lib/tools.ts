@@ -641,8 +641,70 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
         }));
 
         const combined = [...liveDocs, ...staticDocs];
+        const distinctTopics = Array.from(new Set(combined.map((doc) => doc.topic)));
+
+        const knownOverlaps: Array<{
+          match: boolean;
+          term: string;
+          options: string[];
+        }> = [
+          {
+            match: qLower.includes('code amber'),
+            term: 'Code Amber',
+            options: [
+              'Pursuit Codes — CODE AMBER (live SOP)',
+              'Racing SOP — Code Amber (Tire Pop Rules)',
+              'Boosting SOP — Code Amber (B-Class & above)',
+            ],
+          },
+          {
+            match: qLower.includes('code red'),
+            term: 'Code Red',
+            options: [
+              'Pursuit Codes — CODE RED (live SOP)',
+              'Codes & Signals — Code Red (Emergency / Lockdown)',
+            ],
+          },
+          {
+            match: qLower.includes('10-94'),
+            term: '10-94',
+            options: [
+              'Most Common 10-Codes — 10-94 (Reckless Driver)',
+              'Other 10-Codes — 10-94 (Drag Racing)',
+            ],
+          },
+          {
+            match:
+              qLower.includes('robbery') ||
+              qLower.includes('fleeca') ||
+              qLower.includes('paleto') ||
+              qLower.includes('pacific') ||
+              qLower.includes('vangelico') ||
+              qLower.includes('gruppe'),
+            term: 'Robbery Response',
+            options: [
+              'Robbery Handbook (units, negotiator, charges)',
+              'Criminal Activity Response Table (SOP limits)',
+              'Priority Call Sequence (dispatch priority rank)',
+              'Penal Code (offense definitions & penalties)',
+            ],
+          },
+        ];
+
+        const matchedOverlap =
+          topic === 'all' ? knownOverlaps.find((entry) => entry.match) : undefined;
+
+        const ambiguous =
+          Boolean(matchedOverlap) || (topic === 'all' && distinctTopics.length >= 2);
+
         return {
           total_docs_returned: combined.length,
+          ambiguous_topics: ambiguous,
+          clarification_hint: matchedOverlap
+            ? `The term "${matchedOverlap.term}" appears in multiple SASP documents with different rules. If the user did not specify which one, DO NOT mix them — ask which one they mean using clickable [[Option]] buttons: ${matchedOverlap.options.join(' | ')}`
+            : ambiguous
+            ? 'Multiple distinct document topics matched this query. If the user did not specify which one, DO NOT mix them — ask which topic they mean using clickable [[Option]] buttons.'
+            : undefined,
           documents: combined,
         };
       },

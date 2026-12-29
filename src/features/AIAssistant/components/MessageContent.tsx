@@ -5,6 +5,8 @@ import { ExternalLink } from 'lucide-react';
 interface MessageContentProps {
   text: string;
   onInternalNavigate?: () => void;
+  onQuickReply?: (text: string) => void;
+  quickReplyDisabled?: boolean;
 }
 
 function isSafeInternalPath(href: string): boolean {
@@ -93,9 +95,15 @@ function renderInline(line: string, keyPrefix: string, onInternalNavigate?: () =
   return tokens;
 }
 
-export function MessageContent({ text, onInternalNavigate }: MessageContentProps) {
+export function MessageContent({
+  text,
+  onInternalNavigate,
+  onQuickReply,
+  quickReplyDisabled,
+}: MessageContentProps) {
   const lines = text.split('\n');
   const blocks: ReactNode[] = [];
+  const quickReplies: string[] = [];
   let listItems: string[] = [];
   let blockIdx = 0;
 
@@ -119,6 +127,30 @@ export function MessageContent({ text, onInternalNavigate }: MessageContentProps
 
     if (!trimmed) {
       flushList();
+      continue;
+    }
+
+    // Collect clickable clarification choice pills emitted as [[Option text]]
+    const choiceMatches = Array.from(trimmed.matchAll(/\[\[([^\]]{1,120})\]\]/g));
+    if (choiceMatches.length > 0) {
+      flushList();
+      const stripped = trimmed
+        .replace(/^[-*]\s+/, '')
+        .replace(/\[\[[^\]]{1,120}\]\]/g, '')
+        .trim();
+      for (const m of choiceMatches) {
+        const label = m[1].trim();
+        if (label && !quickReplies.includes(label)) {
+          quickReplies.push(label);
+        }
+      }
+      if (stripped) {
+        blocks.push(
+          <p key={`p-${blockIdx++}`} className="leading-relaxed text-slate-200 my-1 break-words">
+            {renderInline(stripped, `p-${i}`, onInternalNavigate)}
+          </p>
+        );
+      }
       continue;
     }
 
@@ -149,5 +181,24 @@ export function MessageContent({ text, onInternalNavigate }: MessageContentProps
 
   flushList();
 
-  return <div className="space-y-1 text-[13px]">{blocks}</div>;
+  return (
+    <div className="space-y-1 text-[13px]">
+      {blocks}
+      {quickReplies.length > 0 && onQuickReply && (
+        <div className="flex flex-wrap gap-2 pt-2">
+          {quickReplies.map((label) => (
+            <button
+              key={label}
+              type="button"
+              disabled={quickReplyDisabled}
+              onClick={() => onQuickReply(label)}
+              className="text-left text-[11px] font-bold px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }

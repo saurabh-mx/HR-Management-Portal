@@ -368,6 +368,8 @@ export function AIAssistant() {
                             <MessageContent
                               text={combinedText}
                               onInternalNavigate={handleInternalNavigate}
+                              onQuickReply={(choice) => handleSubmit(choice)}
+                              quickReplyDisabled={isBusy}
                             />
                           )}
                         </div>
