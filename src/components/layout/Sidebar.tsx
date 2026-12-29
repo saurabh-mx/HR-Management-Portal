@@ -106,7 +106,7 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }: { isMobileOpen?: boolea
         />
       )}
       <div className={cn(
-        "h-[calc(100vh-2rem)] my-4 mx-4 md:ml-4 md:mr-0 glass-panel rounded-2xl flex flex-col shadow-2xl z-[60] transition-all duration-[400ms] ease-[cubic-bezier(0.25,1,0.5,1)] animate-slide-up",
+        "h-[calc(100vh-2rem)] my-4 mx-4 md:ml-4 md:mr-0 glass-panel rounded-2xl flex flex-col shadow-2xl z-[60] md:z-30 transition-all duration-[400ms] ease-[cubic-bezier(0.25,1,0.5,1)] animate-slide-up",
         isCollapsed ? "w-[80px]" : "w-[260px]",
         "fixed inset-y-0 left-0 md:relative md:translate-x-0",
         isMobileOpen ? "translate-x-0" : "-translate-x-[120%]"
