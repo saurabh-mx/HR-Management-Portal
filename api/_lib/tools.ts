@@ -130,7 +130,10 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
         "Get the currently signed-in officer's own dossier, career dates, rank, certifications, promotion history, digital ID card URL, OBS bodycam overlay URL, and saved Kick/Twitch/YouTube bodycam stream links.",
       inputSchema: z.object({}),
       execute: async () => {
-        const [{ data: stream }, { data: promoRows }] = await Promise.all([
+        const namePattern = `%${escapeLikePattern(employee.name)}%`;
+        const badgePattern = employee.badge_number ? `%(${escapeLikePattern(employee.badge_number)})%` : null;
+
+        const [{ data: stream }, byNamePromo, byBadgePromo] = await Promise.all([
           supabaseAdmin
             .from('bodycam_streams')
             .select('stream_url, youtube_url, updated_at')
@@ -139,14 +142,27 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
           supabaseAdmin
             .from('promotions')
             .select('id, officer_name, new_rank, status, created_at')
-            .ilike('officer_name', `%${escapeLikePattern(employee.name)}%`)
+            .ilike('officer_name', namePattern)
             .order('created_at', { ascending: false })
-            .limit(30),
+            .limit(40),
+          badgePattern
+            ? supabaseAdmin
+                .from('promotions')
+                .select('id, officer_name, new_rank, status, created_at')
+                .ilike('officer_name', badgePattern)
+                .order('created_at', { ascending: false })
+                .limit(40)
+            : Promise.resolve({ data: [] }),
         ]);
 
-        const ownPromotions = (promoRows || []).filter((p) =>
-          matchesOfficerRecord(p.officer_name, employee)
-        );
+        const promoMap = new Map<string, { id: string; officer_name: string; new_rank: string; status: string; created_at: string }>();
+        for (const p of [...(byNamePromo.data || []), ...(byBadgePromo.data || [])]) {
+          promoMap.set(p.id, p);
+        }
+
+        const ownPromotions = Array.from(promoMap.values())
+          .filter((p) => matchesOfficerRecord(p.officer_name, employee))
+          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
         return {
           dossier: formatEmployeeDossier(employee, siteUrl, stream, false),
@@ -175,26 +191,40 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
           .describe('Optional filter such as Approved, Pending Review, Denied, or Ended.'),
       }),
       execute: async ({ status }) => {
-        let query = supabaseAdmin
-          .from('loa_requests')
-          .select('id, officer_name, start_date, end_date, reason, status, ended_by, ended_at')
-          .ilike('officer_name', `%${escapeLikePattern(employee.name)}%`)
-          .order('start_date', { ascending: false })
-          .limit(100);
+        const namePattern = `%${escapeLikePattern(employee.name)}%`;
+        const badgePattern = employee.badge_number ? `%(${escapeLikePattern(employee.badge_number)})%` : null;
 
-        if (status?.trim()) {
-          query = query.ilike('status', escapeLikePattern(status.trim()));
-        }
+        const buildLoaQuery = (pattern: string) => {
+          let req = supabaseAdmin
+            .from('loa_requests')
+            .select('id, officer_name, start_date, end_date, reason, status, ended_by, ended_at')
+            .ilike('officer_name', pattern)
+            .order('start_date', { ascending: false })
+            .limit(100);
+          if (status?.trim()) {
+            req = req.ilike('status', escapeLikePattern(status.trim()));
+          }
+          return req;
+        };
 
-        const { data, error } = await query;
-        if (error) {
-          console.error('[ai-tools] getMyLOARequests failed:', error.message);
+        const [byName, byBadge] = await Promise.all([
+          buildLoaQuery(namePattern),
+          badgePattern ? buildLoaQuery(badgePattern) : Promise.resolve({ data: [], error: null }),
+        ]);
+
+        if (byName.error && byBadge.error) {
+          console.error('[ai-tools] getMyLOARequests failed:', byName.error.message);
           return { error: 'Unable to load your LOA requests right now.' };
         }
 
-        const ownLoas = (data || []).filter((row) =>
-          matchesOfficerRecord(row.officer_name, employee)
-        );
+        const merged = new Map<string, { id: string; officer_name: string; start_date: string; end_date: string; reason: string; status: string; ended_by?: string | null; ended_at?: string | null }>();
+        for (const row of [...(byName.data || []), ...(byBadge.data || [])]) {
+          merged.set(row.id, row);
+        }
+
+        const ownLoas = Array.from(merged.values())
+          .filter((row) => matchesOfficerRecord(row.officer_name, employee))
+          .sort((a, b) => new Date(b.start_date).getTime() - new Date(a.start_date).getTime());
 
         return {
           total: ownLoas.length,
@@ -209,36 +239,64 @@ function buildOfficerTools(caller: ResolvedCaller, supabaseAdmin: SupabaseClient
         "Get the currently signed-in officer's own strikes, warnings, verbal warnings, revoked actions, active strike total (X/5), and sub-department strikes.",
       inputSchema: z.object({}),
       execute: async () => {
-        const [{ data: strikesData, error: strikesError }, { data: subStrikesData, error: subError }] =
-          await Promise.all([
-            supabaseAdmin
-              .from('strikes')
-              .select('id, name, reason, issued_by, created_at, action_type, strike_level, severity, status, revoked_by, revoked_at')
-              .ilike('name', `%${escapeLikePattern(employee.name)}%`)
-              .order('created_at', { ascending: false })
-              .limit(100),
-            supabaseAdmin
-              .from('sub_department_posts')
-              .select('id, sub_department, author, title, message, category, created_at')
-              .eq('category', 'Departmental Strike')
-              .ilike('title', `%${escapeLikePattern(employee.name)}%`)
-              .order('created_at', { ascending: false })
-              .limit(50),
-          ]);
+        const namePattern = `%${escapeLikePattern(employee.name)}%`;
+        const badgePattern = employee.badge_number ? `%(${escapeLikePattern(employee.badge_number)})%` : null;
 
-        if (strikesError) {
-          console.error('[ai-tools] getMyDisciplinaryRecords strikes error:', strikesError.message);
+        const [byNameStrikes, byBadgeStrikes, byNameSub, byBadgeSub] = await Promise.all([
+          supabaseAdmin
+            .from('strikes')
+            .select('id, name, reason, issued_by, created_at, action_type, strike_level, severity, status, revoked_by, revoked_at')
+            .ilike('name', namePattern)
+            .order('created_at', { ascending: false })
+            .limit(100),
+          badgePattern
+            ? supabaseAdmin
+                .from('strikes')
+                .select('id, name, reason, issued_by, created_at, action_type, strike_level, severity, status, revoked_by, revoked_at')
+                .ilike('name', badgePattern)
+                .order('created_at', { ascending: false })
+                .limit(100)
+            : Promise.resolve({ data: [], error: null }),
+          supabaseAdmin
+            .from('sub_department_posts')
+            .select('id, sub_department, author, title, message, category, created_at')
+            .eq('category', 'Departmental Strike')
+            .ilike('title', namePattern)
+            .order('created_at', { ascending: false })
+            .limit(50),
+          badgePattern
+            ? supabaseAdmin
+                .from('sub_department_posts')
+                .select('id, sub_department, author, title, message, category, created_at')
+                .eq('category', 'Departmental Strike')
+                .ilike('title', badgePattern)
+                .order('created_at', { ascending: false })
+                .limit(50)
+            : Promise.resolve({ data: [], error: null }),
+        ]);
+
+        if (byNameStrikes.error) {
+          console.error('[ai-tools] getMyDisciplinaryRecords strikes error:', byNameStrikes.error.message);
         }
-        if (subError) {
-          console.error('[ai-tools] getMyDisciplinaryRecords sub-strikes error:', subError.message);
+        if (byNameSub.error) {
+          console.error('[ai-tools] getMyDisciplinaryRecords sub-strikes error:', byNameSub.error.message);
         }
 
-        const ownStrikes = ((strikesData || []) as StrikeRow[]).filter((row) =>
-          matchesOfficerRecord(row.name, employee)
-        );
-        const ownSubStrikes = ((subStrikesData || []) as SubDeptStrikeRow[]).filter((row) =>
-          matchesOfficerRecord(row.title, employee)
-        );
+        const strikesMap = new Map<string, StrikeRow>();
+        for (const row of [...((byNameStrikes.data || []) as StrikeRow[]), ...((byBadgeStrikes.data || []) as StrikeRow[])]) {
+          strikesMap.set(row.id, row);
+        }
+        const subMap = new Map<string, SubDeptStrikeRow>();
+        for (const row of [...((byNameSub.data || []) as SubDeptStrikeRow[]), ...((byBadgeSub.data || []) as SubDeptStrikeRow[])]) {
+          subMap.set(row.id, row);
+        }
+
+        const ownStrikes = Array.from(strikesMap.values())
+          .filter((row) => matchesOfficerRecord(row.name, employee))
+          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+        const ownSubStrikes = Array.from(subMap.values())
+          .filter((row) => matchesOfficerRecord(row.title, employee))
+          .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
         return {
           summary: summarizeStrikes(ownStrikes),
@@ -459,18 +517,22 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
   return {
     searchOfficers: tool({
       description:
-        'Search all officers in the personnel roster (HR / High Command / Admin only). Returns dossiers, contact info, certifications, notes, digital ID links, and bodycam overlay links.',
+        'Search all officers in the personnel roster (HR / High Command / Admin only). Returns dossiers, contact info, certifications, notes, digital ID links, and bodycam overlay links. Exact role values: "Command", "High Command", "HR", "Supervisor", "Patrol Officer", "Student".',
       inputSchema: z.object({
         query: z.string().optional().describe('Name, badge number, callsign, or discord tag.'),
         department: z.string().optional().describe('Department filter (e.g. SASP, LSPD, BCSO, SAPR).'),
-        role: z.string().optional().describe('Role filter (e.g. Patrol Officer, Command, HR, High Command).'),
+        role: z
+          .string()
+          .optional()
+          .describe('Exact role name (case-insensitive): "Command", "High Command", "HR", "Supervisor", "Patrol Officer", or "Student".'),
+        isAdmin: z.boolean().optional().describe('Optional filter for accounts with is_admin flag.'),
         status: z.string().optional().describe('Status filter (e.g. Active, LOA, Inactive).'),
-        limit: z.number().int().min(1).max(30).optional(),
+        limit: z.number().int().min(1).max(250).optional().describe('Max officers to return (default 50, max 250).'),
       }),
-      execute: async ({ query, department, role, status, limit = 15 }) => {
+      execute: async ({ query, department, role, isAdmin, status, limit = 50 }) => {
         let req = supabaseAdmin
           .from('employees')
-          .select(EMPLOYEE_SAFE_COLUMNS)
+          .select(EMPLOYEE_SAFE_COLUMNS, { count: 'exact' })
           .order('name', { ascending: true })
           .limit(limit);
 
@@ -484,19 +546,24 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
           req = req.ilike('department', `%${escapeLikePattern(department.trim())}%`);
         }
         if (role?.trim()) {
-          req = req.ilike('role', `%${escapeLikePattern(role.trim())}%`);
+          // Exact case-insensitive match so "Command" does not mix in "High Command"
+          req = req.ilike('role', escapeLikePattern(role.trim()));
+        }
+        if (typeof isAdmin === 'boolean') {
+          req = req.eq('is_admin', isAdmin);
         }
         if (status?.trim()) {
           req = req.ilike('status', `%${escapeLikePattern(status.trim())}%`);
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] searchOfficers failed:', error.message);
           return { error: 'Unable to search personnel roster.' };
         }
 
         const officers = (data || []) as unknown as EmployeeRecord[];
+        const totalMatching = count ?? officers.length;
         const officerIds = officers.map((o) => o.id);
         const streamsByOfficer = new Map<
           string,
@@ -515,7 +582,9 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
         }
 
         return {
-          total: officers.length,
+          total_matching_count: totalMatching,
+          returned_count: officers.length,
+          truncated: totalMatching > officers.length,
           officers: officers.map((emp) =>
             formatEmployeeDossier(emp, siteUrl, streamsByOfficer.get(emp.id), true)
           ),
@@ -661,7 +730,7 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
       execute: async ({ officerQuery, status, limit = 25 }) => {
         let req = supabaseAdmin
           .from('loa_requests')
-          .select('id, officer_name, start_date, end_date, reason, status, ended_by, ended_at')
+          .select('id, officer_name, start_date, end_date, reason, status, ended_by, ended_at', { count: 'exact' })
           .order('start_date', { ascending: false })
           .limit(limit);
 
@@ -672,12 +741,20 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
           req = req.ilike('status', escapeLikePattern(status.trim()));
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] queryLOARequests failed:', error.message);
           return { error: 'Unable to load LOA requests.' };
         }
-        return { total: (data || []).length, requests: data || [], page_link: '/loa' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          requests: rows,
+          page_link: '/loa',
+        };
       },
     }),
 
@@ -693,7 +770,7 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
       execute: async ({ officerQuery, actionType, status, limit = 25 }) => {
         let req = supabaseAdmin
           .from('strikes')
-          .select('id, name, reason, issued_by, created_at, action_type, strike_level, severity, status, revoked_by, revoked_at')
+          .select('id, name, reason, issued_by, created_at, action_type, strike_level, severity, status, revoked_by, revoked_at', { count: 'exact' })
           .order('created_at', { ascending: false })
           .limit(limit);
 
@@ -707,12 +784,20 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
           req = req.ilike('status', escapeLikePattern(status.trim()));
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] queryDisciplinaryRecords failed:', error.message);
           return { error: 'Unable to load disciplinary records.' };
         }
-        return { total: (data || []).length, records: data || [], page_link: '/strikes' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          records: rows,
+          page_link: '/strikes',
+        };
       },
     }),
 
@@ -747,7 +832,7 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
 
         let req = supabaseAdmin
           .from('hr_requests')
-          .select('id, officer_name, officer_email, subject, description, status, created_at')
+          .select('id, officer_name, officer_email, subject, description, status, created_at', { count: 'exact' })
           .order('created_at', { ascending: false })
           .limit(limit);
 
@@ -758,12 +843,20 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
           req = req.ilike('status', escapeLikePattern(status.trim()));
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] queryHRRequests failed:', error.message);
           return { error: 'Unable to load HR requests.' };
         }
-        return { total: (data || []).length, requests: data || [], page_link: '/hr-requests' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          requests: rows,
+          page_link: '/hr-requests',
+        };
       },
     }),
 
@@ -779,7 +872,7 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
       execute: async ({ officerQuery, subDepartment, status, limit = 25 }) => {
         let req = supabaseAdmin
           .from('soi_applications')
-          .select('id, officer_name, department, current_rank, target_sub_department, summary, status, review, reviewed_by, created_at')
+          .select('id, officer_name, department, current_rank, target_sub_department, summary, status, review, reviewed_by, created_at', { count: 'exact' })
           .order('created_at', { ascending: false })
           .limit(limit);
 
@@ -793,12 +886,20 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
           req = req.ilike('status', escapeLikePattern(status.trim()));
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] querySOIApplications failed:', error.message);
           return { error: 'Unable to load SOI applications.' };
         }
-        return { total: (data || []).length, applications: data || [], page_link: '/soi-applications' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          applications: rows,
+          page_link: '/soi-applications',
+        };
       },
     }),
 
@@ -813,7 +914,7 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
       execute: async ({ officerQuery, status, limit = 25 }) => {
         let req = supabaseAdmin
           .from('promotions')
-          .select('id, officer_name, new_rank, status, created_at')
+          .select('id, officer_name, new_rank, status, created_at', { count: 'exact' })
           .order('created_at', { ascending: false })
           .limit(limit);
 
@@ -824,12 +925,20 @@ function buildHrAndCommandTools(caller: ResolvedCaller, supabaseAdmin: SupabaseC
           req = req.ilike('status', escapeLikePattern(status.trim()));
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] queryPromotions failed:', error.message);
           return { error: 'Unable to load promotions.' };
         }
-        return { total: (data || []).length, promotions: data || [], page_link: '/admin' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          promotions: rows,
+          page_link: '/admin',
+        };
       },
     }),
   };
@@ -844,45 +953,114 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
       execute: async () => {
         const [
           { data: employees },
-          { count: pendingLoas },
-          { count: approvedLoas },
-          { count: pendingStrikes },
-          { count: openHrTickets },
-          { count: pendingSois },
+          { data: allLoas },
+          { data: allStrikes },
+          { data: allHrTickets },
+          { data: allSois },
+          { data: allPromos },
           { count: pendingApprovals },
         ] = await Promise.all([
           supabaseAdmin.from('employees').select('role, department, status, is_admin'),
-          supabaseAdmin.from('loa_requests').select('*', { count: 'exact', head: true }).eq('status', 'Pending Review'),
-          supabaseAdmin.from('loa_requests').select('*', { count: 'exact', head: true }).eq('status', 'Approved'),
-          supabaseAdmin.from('strikes').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
-          supabaseAdmin.from('hr_requests').select('*', { count: 'exact', head: true }).neq('status', 'Resolved'),
-          supabaseAdmin.from('soi_applications').select('*', { count: 'exact', head: true }).eq('status', 'Pending Review'),
+          supabaseAdmin.from('loa_requests').select('status'),
+          supabaseAdmin.from('strikes').select('action_type, status, strike_level'),
+          supabaseAdmin.from('hr_requests').select('status'),
+          supabaseAdmin.from('soi_applications').select('status'),
+          supabaseAdmin.from('promotions').select('status'),
           supabaseAdmin.from('approval_requests').select('*', { count: 'exact', head: true }).eq('status', 'pending'),
         ]);
 
         const byDepartment: Record<string, number> = {};
         const byRole: Record<string, number> = {};
+        const adminFlaggedByRole: Record<string, number> = {};
         const byStatus: Record<string, number> = {};
+        let adminFlaggedCount = 0;
 
         for (const emp of employees || []) {
           const dept = emp.department || 'Unassigned';
-          const role = emp.is_admin ? 'admin' : emp.role || 'Unknown';
+          const role = emp.role || 'Unknown';
           const status = emp.status || 'Unknown';
           byDepartment[dept] = (byDepartment[dept] || 0) + 1;
+          // Always preserve the true employees.role value (do not hide High Command / HR / Student under "admin")
           byRole[role] = (byRole[role] || 0) + 1;
           byStatus[status] = (byStatus[status] || 0) + 1;
+          if (emp.is_admin) {
+            adminFlaggedCount += 1;
+            adminFlaggedByRole[role] = (adminFlaggedByRole[role] || 0) + 1;
+          }
         }
+
+        const loaByStatus: Record<string, number> = {};
+        for (const row of allLoas || []) {
+          const st = row.status || 'Unknown';
+          loaByStatus[st] = (loaByStatus[st] || 0) + 1;
+        }
+
+        let strikePointsActive = 0;
+        let activeStrikeEntries = 0;
+        let activeWarningEntries = 0;
+        let activeVerbalEntries = 0;
+        let revokedStrikeEntries = 0;
+        let pendingStrikeEntries = 0;
+        for (const row of allStrikes || []) {
+          const st = (row.status || '').toLowerCase();
+          if (st === 'revoked') {
+            revokedStrikeEntries += 1;
+            continue;
+          }
+          if (st === 'pending') pendingStrikeEntries += 1;
+          if (row.action_type === 'Strike') {
+            activeStrikeEntries += 1;
+            const parsedLevel = parseInt((row.strike_level || '1').split('/')[0] || '1', 10);
+            strikePointsActive += Number.isFinite(parsedLevel) ? parsedLevel : 1;
+          } else if (row.action_type === 'Warning') {
+            activeWarningEntries += 1;
+          } else if (row.action_type === 'Verbal Warning') {
+            activeVerbalEntries += 1;
+          }
+        }
+
+        const hrOpen = (allHrTickets || []).filter((r) => r.status !== 'Resolved').length;
+        const hrResolved = (allHrTickets || []).filter((r) => r.status === 'Resolved').length;
+        const soiPending = (allSois || []).filter((r) => r.status === 'Pending Review').length;
+        const promoPending = (allPromos || []).filter(
+          (r) => r.status === 'Pending Review' || r.status === 'Pending'
+        ).length;
 
         return {
           total_personnel: (employees || []).length,
           by_department: byDepartment,
           by_role: byRole,
+          admin_flagged_count: adminFlaggedCount,
+          admin_flagged_by_role: adminFlaggedByRole,
           by_status: byStatus,
-          pending_loa_requests: pendingLoas ?? 0,
-          active_approved_loas: approvedLoas ?? 0,
-          pending_strikes: pendingStrikes ?? 0,
-          open_hr_requests: openHrTickets ?? 0,
-          pending_soi_applications: pendingSois ?? 0,
+          loa_summary: {
+            total_records: (allLoas || []).length,
+            active_approved: loaByStatus['Approved'] || 0,
+            pending_review: loaByStatus['Pending Review'] || 0,
+            by_status: loaByStatus,
+          },
+          disciplinary_summary: {
+            dashboard_total_records: (allStrikes || []).length,
+            active_strike_entries: activeStrikeEntries,
+            active_strike_points_total: strikePointsActive,
+            active_warnings: activeWarningEntries,
+            active_verbal_warnings: activeVerbalEntries,
+            pending_approval: pendingStrikeEntries,
+            revoked_entries: revokedStrikeEntries,
+          },
+          hr_requests_summary: {
+            total: (allHrTickets || []).length,
+            open: hrOpen,
+            resolved: hrResolved,
+          },
+          soi_summary: {
+            total: (allSois || []).length,
+            pending_review: soiPending,
+          },
+          promotions_summary: {
+            total: (allPromos || []).length,
+            pending: promoPending,
+          },
           pending_auth_approvals: pendingApprovals ?? 0,
           admin_links: {
             command_center: '/admin',
@@ -903,7 +1081,7 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
       execute: async ({ actionType, targetEmployee, actor, limit = 25 }) => {
         let req = supabaseAdmin
           .from('audit_logs')
-          .select('id, created_at, admin_email, action_type, target_employee, details')
+          .select('id, created_at, admin_email, action_type, target_employee, details', { count: 'exact' })
           .order('created_at', { ascending: false })
           .limit(limit);
 
@@ -917,12 +1095,20 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
           req = req.ilike('admin_email', `%${escapeLikePattern(actor.trim())}%`);
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] queryAuditLogs failed:', error.message);
           return { error: 'Unable to load system audit logs.' };
         }
-        return { total: (data || []).length, logs: data || [], page_link: '/audit-logs' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          logs: rows,
+          page_link: '/audit-logs',
+        };
       },
     }),
 
@@ -935,7 +1121,7 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
       execute: async ({ action, limit = 25 }) => {
         let req = supabaseAdmin
           .from('auth_audit_logs')
-          .select('id, timestamp, actor_id, action, target_id, target_type, details, ip_address, user_agent')
+          .select('id, timestamp, actor_id, action, target_id, target_type, details, ip_address, user_agent', { count: 'exact' })
           .order('timestamp', { ascending: false })
           .limit(limit);
 
@@ -943,12 +1129,20 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
           req = req.ilike('action', `%${escapeLikePattern(action.trim())}%`);
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] queryAuthAuditLogs failed:', error.message);
           return { error: 'Unable to load auth audit logs.' };
         }
-        return { total: (data || []).length, logs: data || [], page_link: '/audit-logs' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          logs: rows,
+          page_link: '/audit-logs',
+        };
       },
     }),
 
@@ -962,7 +1156,8 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
         let req = supabaseAdmin
           .from('approval_requests')
           .select(
-            'id, officer_id, request_type, status, submitted_at, officer:employees!approval_requests_officer_id_fkey (name, badge_number, department, discord_tag)'
+            'id, officer_id, request_type, status, submitted_at, officer:employees!approval_requests_officer_id_fkey (name, badge_number, department, discord_tag)',
+            { count: 'exact' }
           )
           .order('submitted_at', { ascending: false })
           .limit(limit);
@@ -971,12 +1166,20 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
           req = req.ilike('status', escapeLikePattern(status.trim()));
         }
 
-        const { data, error } = await req;
+        const { data, count, error } = await req;
         if (error) {
           console.error('[ai-tools] queryApprovalRequests failed:', error.message);
           return { error: 'Unable to load approval requests.' };
         }
-        return { total: (data || []).length, requests: data || [], page_link: '/admin' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          requests: rows,
+          page_link: '/admin',
+        };
       },
     }),
 
@@ -986,16 +1189,24 @@ function buildAdminOnlyTools(supabaseAdmin: SupabaseClient): ToolSet {
         limit: z.number().int().min(1).max(50).optional(),
       }),
       execute: async ({ limit = 25 }) => {
-        const { data, error } = await supabaseAdmin
+        const { data, count, error } = await supabaseAdmin
           .from('failed_login_attempts')
-          .select('officer_id, attempted_username, failure_reason')
+          .select('officer_id, attempted_username, failure_reason', { count: 'exact' })
           .limit(limit);
 
         if (error) {
           console.error('[ai-tools] queryFailedLoginAttempts failed:', error.message);
           return { error: 'Unable to load failed login attempts.' };
         }
-        return { total: (data || []).length, attempts: data || [], page_link: '/audit-logs' };
+        const rows = data || [];
+        const totalMatching = count ?? rows.length;
+        return {
+          total_matching_count: totalMatching,
+          returned_count: rows.length,
+          truncated: totalMatching > rows.length,
+          attempts: rows,
+          page_link: '/audit-logs',
+        };
       },
     }),
   };

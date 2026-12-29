@@ -168,9 +168,10 @@ export function sanitizeSiteUrl(request: Request): string {
 }
 
 /**
- * Strictly checks whether a stored officer identifier string (such as
- * "John Smith (101)" or "John Smith") belongs to the given caller.
- * Prevents prefix collisions like "Sam" matching "Samantha" or badge "10" matching "101".
+ * Checks whether a stored officer identifier string (such as "Alex Hawk (LT-705)",
+ * "Alex Hawk (HS-710)" after a badge/rank change, or "A. Hawk (LT-705)") belongs
+ * to the given caller. Prevents prefix collisions like "Sam" matching "Samantha"
+ * or badge "10" matching "101".
  */
 export function matchesOfficerRecord(
   recordIdentifier: string | null | undefined,
@@ -178,24 +179,25 @@ export function matchesOfficerRecord(
 ): boolean {
   if (!recordIdentifier) return false;
 
-  const raw = recordIdentifier.trim().toLowerCase();
-  const callerName = (caller.name || '').trim().toLowerCase();
-  const callerBadge = (caller.badge_number || '').trim().toLowerCase();
+  const normalize = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+  const raw = normalize(recordIdentifier);
+  const callerName = normalize(caller.name || '');
+  const callerBadge = normalize(caller.badge_number || '');
 
   if (!raw || !callerName) return false;
 
-  if (callerBadge) {
-    if (raw === `${callerName} (${callerBadge})`) return true;
-    if (raw === `${callerName} #${callerBadge}`) return true;
-    // Exact badge enclosed in parentheses, e.g. "J. Smith (S-101)"
-    const badgeParenMatch = raw.match(/\(([^)]+)\)\s*$/);
-    if (badgeParenMatch) {
-      const recordBadge = badgeParenMatch[1].trim();
-      if (recordBadge === callerBadge) return true;
-      // Record carries a different badge number — never match by name prefix
-      return false;
-    }
+  const badgeParenMatch = raw.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+  if (badgeParenMatch) {
+    const recordName = normalize(badgeParenMatch[1]);
+    const recordBadge = normalize(badgeParenMatch[2]);
+    // Exact badge match (covers abbreviated names like "A. Hawk (LT-705)")
+    if (callerBadge && recordBadge === callerBadge) return true;
+    // Exact full name match (covers historical records under a previous badge after promotion, e.g. "Alex Hawk (HS-710)")
+    if (recordName === callerName) return true;
+    return false;
   }
+
+  if (callerBadge && raw === `${callerName} #${callerBadge}`) return true;
 
   // Exact full name match when no badge suffix is attached
   return raw === callerName;
