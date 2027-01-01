@@ -159,8 +159,14 @@ function AssignRankDialog({
     setError(null);
     try {
       const effectiveRank: FTORank = isOverwatcher ? 'OVERWATCH' : ftoRank;
-      const effectiveOverwatcher = isOverwatcher || effectiveRank === 'OVERWATCH';
+      const effectiveOverwatcher = effectiveRank === 'OVERWATCH';
       const effectiveDept: FTODepartment = ftoDepartment;
+      const cleanedSpecialty = specialty.trim();
+      const effectiveSpecialty = effectiveOverwatcher
+        ? cleanedSpecialty || 'Overwatcher'
+        : cleanedSpecialty.toLowerCase() === 'overwatcher'
+          ? null
+          : cleanedSpecialty || null;
 
       const { data, error: upsErr } = await supabase
         .from('fto_ranks')
@@ -171,7 +177,7 @@ function AssignRankDialog({
             status,
             fto_department: effectiveDept,
             is_overwatcher: effectiveOverwatcher,
-            specialty: specialty.trim() || (effectiveOverwatcher ? 'Overwatcher' : null),
+            specialty: effectiveSpecialty,
             notes: notes.trim() || null,
             updated_by_id: currentUserId,
             updated_by_name: currentUserName,
@@ -251,10 +257,17 @@ function AssignRankDialog({
               type="checkbox"
               checked={isOverwatcher}
               onChange={(e) => {
-                setIsOverwatcher(e.target.checked);
-                if (e.target.checked) {
+                const checked = e.target.checked;
+                setIsOverwatcher(checked);
+                if (checked) {
                   setFtoRank('OVERWATCH');
                   setFtoDepartment('ALL');
+                } else {
+                  setFtoRank((prev) => (prev === 'OVERWATCH' ? 'FTH' : prev));
+                  setSpecialty((prev) => (prev.trim().toLowerCase() === 'overwatcher' ? '' : prev));
+                  if (ftoDepartment === 'ALL' && selectedEmp) {
+                    setFtoDepartment(normalizeDept(selectedEmp.department));
+                  }
                 }
               }}
               className="rounded border-sky-400/50"
@@ -266,17 +279,22 @@ function AssignRankDialog({
             <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">FTO Rank</label>
               <select
-                disabled={isOverwatcher}
-                value={isOverwatcher ? 'OVERWATCH' : ftoRank}
+                value={ftoRank}
                 onChange={(e) => {
                   const next = e.target.value as FTORank;
                   setFtoRank(next);
                   if (next === 'OVERWATCH') {
                     setIsOverwatcher(true);
                     setFtoDepartment('ALL');
+                  } else {
+                    setIsOverwatcher(false);
+                    setSpecialty((prev) => (prev.trim().toLowerCase() === 'overwatcher' ? '' : prev));
+                    if (ftoDepartment === 'ALL' && selectedEmp) {
+                      setFtoDepartment(normalizeDept(selectedEmp.department));
+                    }
                   }
                 }}
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-60"
+                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white"
               >
                 {FTO_RANK_LIST.map((r) => (
                   <option key={r} value={r}>
