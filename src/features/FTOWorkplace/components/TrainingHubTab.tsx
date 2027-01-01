@@ -52,6 +52,8 @@ interface TrainingHubTabProps {
   currentUserName: string;
   currentFTORank: FTORank;
   canLog: boolean;
+  canEditGuides: boolean;
+  canEnroll: boolean;
   canManage: boolean;
   dbReady: boolean;
   onTraineeCreated: (row: FTOTraineeRecord) => void;
@@ -429,6 +431,8 @@ export function TrainingHubTab({
   currentUserName,
   currentFTORank,
   canLog,
+  canEditGuides,
+  canEnroll,
   canManage,
   dbReady,
   onTraineeCreated,
@@ -641,7 +645,7 @@ export function TrainingHubTab({
           </button>
         </div>
 
-        {subView === 'guide' && canManage && (
+        {subView === 'guide' && canEditGuides && (
           <button
             type="button"
             disabled={!dbReady}
@@ -653,7 +657,7 @@ export function TrainingHubTab({
           </button>
         )}
 
-        {subView === 'trainees' && canLog && (
+        {subView === 'trainees' && canEnroll && (
           <button
             type="button"
             disabled={!dbReady}
@@ -774,7 +778,7 @@ export function TrainingHubTab({
                     <div key={tip.id} className="rounded-xl bg-violet-950/30 border border-violet-500/30 p-4 space-y-1.5">
                       <div className="flex items-start justify-between gap-2">
                         <h4 className="text-sm font-bold text-white">{tip.title}</h4>
-                        {canManage && (
+                        {canEditGuides && (
                           <button
                             type="button"
                             onClick={() => handleDeleteTip(tip)}
@@ -1177,6 +1181,7 @@ export function TrainingHubTab({
                   currentUserId={currentUserId}
                   currentUserName={currentUserName}
                   currentFTORank={currentFTORank}
+                  canPost={canLog}
                   canManageAll={canManage}
                   dbReady={dbReady}
                   onNoteCreated={onShadowNoteCreated}
@@ -1198,7 +1203,7 @@ export function TrainingHubTab({
         </DialogContent>
       </Dialog>
 
-      {addTraineeOpen && (
+      {addTraineeOpen && canEnroll && (
         <AddTraineeDialog
           allEmployees={allEmployees}
           currentUserId={currentUserId}
@@ -1208,7 +1213,7 @@ export function TrainingHubTab({
         />
       )}
 
-      {addTipOpen && (
+      {addTipOpen && canEditGuides && (
         <AddTrainingTipDialog
           defaultPhase={phaseMeta.code}
           currentUserName={currentUserName}

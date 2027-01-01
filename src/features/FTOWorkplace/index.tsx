@@ -14,7 +14,9 @@ import {
 import { useAuth } from '@/auth/hooks/useAuth';
 import {
   canAccessFTOWorkplace,
+  canEditFTOGuides,
   canEditFTORoster,
+  canEnrollFTOTrainee,
   canLogFTORecords,
   canManageFTO,
   canViewFTOLogs,
@@ -97,7 +99,9 @@ export default function FTOWorkplace() {
   );
   const displayRank: FTORank = effectiveRank || 'FTH';
   const canLog = canLogFTORecords(effectiveRank, profile);
+  const canEditGuides = canEditFTOGuides(profile, effectiveRank);
   const canManage = canManageFTO(effectiveRank, profile);
+  const canEnroll = canEnrollFTOTrainee(profile, effectiveRank);
   const canEditRoster = canEditFTORoster(profile, effectiveRank);
   const canSeeLogs = canViewFTOLogs(profile, effectiveRank);
   const dbReady = missingTables.length === 0;
@@ -287,13 +291,13 @@ export default function FTOWorkplace() {
   }
 
   const rankMeta = FTO_RANK_META[displayRank];
-  const permissionSummary = canEditRoster
-    ? 'Full Management (Ranks, Roster, Guides & Approvals)'
+  const permissionSummary = canSeeLogs
+    ? 'Full FTO Workplace Access (incl. FTO Logs & Roster)'
     : canManage
-      ? 'Supervisory Management (Interviews, Guides & Solo Clearance)'
+      ? 'Full Access except FTO Logs (Roster, Enroll, Guides & Approvals)'
       : canLog
-        ? 'Log Interviews & Conduct Trainings'
-        : 'View Guides, History & Add Shadow Notes';
+        ? 'Log Interviews, Add Scores & Training Sessions (View-only Roster)'
+        : 'View-Only (Scores, Roster, Interview & Training Guides)';
 
   const tabs: Array<{ id: WorkplaceTab; label: string; icon: typeof ClipboardList; badge?: number }> = [
     { id: 'interviews', label: 'Interview Sheet', icon: ClipboardList, badge: interviews.length },
@@ -429,7 +433,7 @@ export default function FTOWorkplace() {
             <InterviewGuideTab
               customGuides={guides}
               currentUserName={currentUserName}
-              canManage={canManage}
+              canEditGuides={canEditGuides}
               dbReady={dbReady}
               onGuideCreated={(row) => setGuides((prev) => [row, ...prev])}
               onGuideUpdated={(row) =>
@@ -449,6 +453,8 @@ export default function FTOWorkplace() {
               currentUserName={currentUserName}
               currentFTORank={displayRank}
               canLog={canLog}
+              canEditGuides={canEditGuides}
+              canEnroll={canEnroll}
               canManage={canManage}
               dbReady={dbReady}
               onTraineeCreated={(row) => setTrainees((prev) => [row, ...prev])}

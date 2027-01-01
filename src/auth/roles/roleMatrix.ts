@@ -97,12 +97,22 @@ export function isFTDMember(user: Partial<Employee> | null | undefined): boolean
 }
 
 /**
+ * Checks whether the user is a true Admin (`is_admin` flag or `role = 'Admin'`).
+ * Only true Admins override explicit lower `fto_ranks` assignments.
+ */
+function isAdminPortalRole(user: Partial<Employee> | null | undefined): boolean {
+  if (!user) return false;
+  const role = (user.role || '').trim().toLowerCase();
+  return isTrueAdmin(user) || role === 'admin';
+}
+
+/**
  * Checks whether the user holds an elevated portal role (Admin, High Command, or HR).
  */
 function isElevatedPortalRole(user: Partial<Employee> | null | undefined): boolean {
   if (!user) return false;
   const role = (user.role || '').trim().toLowerCase();
-  return isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr';
+  return isAdminPortalRole(user) || role === 'high command' || role === 'hr';
 }
 
 /**
@@ -110,8 +120,8 @@ function isElevatedPortalRole(user: Partial<Employee> | null | undefined): boole
  * Mirrors the server-side SQL helper `private.current_fto_rank()`.
  *
  * IMPORTANT: Always preserves an officer's explicit `fto_ranks` assignment (e.g., an HR officer
- * assigned as `FTS` resolves to `FTS`, NOT `FTH`). `isElevatedPortalRole` only acts as a fallback
- * when no explicit `fto_ranks` row or FTO rank title exists.
+ * assigned as `FTS` resolves to `FTS`; assigned as `FTO` resolves to `FTO`). Elevated portal
+ * roles only act as a fallback to `'FTH'` when no explicit `fto_ranks` row or title exists.
  */
 export function resolveUserFTORank(
   user: Partial<Employee> | null | undefined,
@@ -122,15 +132,15 @@ export function resolveUserFTORank(
   if (!user) return null;
   const isElevated = isElevatedPortalRole(user);
 
-  // Preserve explicit OVERWATCH designation even for High Command / HR / Admin accounts
+  // Preserve explicit OVERWATCH designation
   if (isOverwatcher || explicitRank === 'OVERWATCH') {
     if (explicitStatus === 'Removed' && !isElevated) return null;
     return 'OVERWATCH';
   }
-  // Preserve explicit assigned FTO rank (FTH / FTS / FTI / FTO / FTT) even for HR / HC / Admin
+  // Preserve explicit assigned FTO rank (FTH / FTS / FTI / FTO / FTT)
   if (explicitRank) {
     if (explicitStatus === 'Removed') {
-      return isElevated ? 'FTH' : null;
+      return isAdminPortalRole(user) ? 'FTH' : null;
     }
     return explicitRank;
   }
@@ -151,8 +161,6 @@ export function resolveUserFTORank(
 
 /**
  * Validates if the user can open the FTO Workplace (FTT-FTH, OVERWATCH, FTD dept, High Command, HR, Admin).
- * Does NOT grant access from stray `cert_fto` flags alone — officer must be on `fto_ranks`,
- * hold an FTO rank title (`FTT`–`FTH`), belong to/lead `FTD`, or be `High Command` / `HR` / `Admin`.
  */
 export function canAccessFTOWorkplace(
   user: Partial<Employee> | null | undefined,
@@ -166,48 +174,72 @@ export function canAccessFTOWorkplace(
 }
 
 /**
- * FTO (2) and above — plus HR, High Command, and Admin — can log/update interviews and conduct training sessions.
+ * FTO (2) and above — plus true Admin — can log interviews, add scores, tick training checklists,
+ * log training sessions, and post shadow notes. FTT is strictly read-only.
  */
 export function canLogFTORecords(
   rank: FTORank | null | undefined,
   user?: Partial<Employee> | null,
 ): boolean {
-  if (isElevatedPortalRole(user)) return true;
+  if (isAdminPortalRole(user)) return true;
   if (!rank) return false;
   return FTO_RANK_ORDER[rank] >= FTO_RANK_ORDER.FTO;
 }
 
 /**
- * FTS (4), FTH (5), OVERWATCH (5), HR, High Command, and Admins have full FTO management permissions.
+ * OVERWATCH (5), FTH (5), FTS (4), true Admin, and unassigned HR/HC (resolved to FTH)
+ * have full FTO management permissions (enroll trainees, add/edit questions & tips,
+ * edit FTO Roster & status, approve Solo Clearance, blacklist, delete, optional * bypass).
+ * Explicit FTI / FTO / FTT ranks cannot manage even if their main role is HR/High Command.
  */
 export function canManageFTO(
   rank: FTORank | null | undefined,
   user?: Partial<Employee> | null,
 ): boolean {
-  if (isElevatedPortalRole(user)) return true;
+  if (isAdminPortalRole(user)) return true;
   if (!rank) return false;
   return FTO_RANK_ORDER[rank] >= FTO_RANK_ORDER.FTS;
 }
 
 /**
  * Strictly gates editing the FTO Roster (status changes, rank assignments, edits, deletes)
- * to FTH, OVERWATCH, HR, High Command, and Admin only (NOT FTS/FTI/FTO/FTT).
- * Mirrors `private.can_edit_fto_roster()` in SQL.
+ * to OVERWATCH, FTH, FTS, true Admin, and unassigned HR/High Command (resolved to FTH).
+ * Explicit FTI / FTO / FTT ranks are view-only on the FTO Roster.
  */
 export function canEditFTORoster(
   user: Partial<Employee> | null | undefined,
   resolvedRank: FTORank | null | undefined,
 ): boolean {
-  if (!user) return false;
-  const role = (user.role || '').trim().toLowerCase();
-  if (isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr') {
-    return true;
-  }
-  return resolvedRank === 'OVERWATCH' || resolvedRank === 'FTH';
+  return canManageFTO(resolvedRank, user);
 }
 
 /**
- * Strictly gates the FTO Logs page to OVERWATCH, FTH, and Admin only (NOT FTS/FTI/FTO/FTT).
+ * Strictly gates Adding/Editing/Deleting custom Interview Questions & Training Tips to:
+ * OVERWATCH, FTH, FTS, FTI, true Admin, and unassigned HR/High Command (resolved to FTH).
+ * FTO and FTT remain view-only on Interview Guide and Training Tips.
+ */
+export function canEditFTOGuides(
+  user: Partial<Employee> | null | undefined,
+  resolvedRank: FTORank | null | undefined,
+): boolean {
+  if (isAdminPortalRole(user)) return true;
+  if (!resolvedRank) return false;
+  return FTO_RANK_ORDER[resolvedRank] >= FTO_RANK_ORDER.FTI;
+}
+
+/**
+ * Strictly gates Enrolling New Joiners in Training Hub to:
+ * OVERWATCH, FTH, FTS, true Admin, and unassigned HR/High Command (resolved to FTH).
+ */
+export function canEnrollFTOTrainee(
+  user: Partial<Employee> | null | undefined,
+  resolvedRank: FTORank | null | undefined,
+): boolean {
+  return canManageFTO(resolvedRank, user);
+}
+
+/**
+ * Strictly gates the FTO Logs page to OVERWATCH, FTH, and true Admin only (NOT FTS/FTI/FTO/FTT).
  * Mirrors `private.can_view_fto_logs()` in SQL.
  */
 export function canViewFTOLogs(
@@ -215,8 +247,7 @@ export function canViewFTOLogs(
   resolvedRank: FTORank | null | undefined,
 ): boolean {
   if (!user) return false;
-  const role = (user.role || '').trim().toLowerCase();
-  if (isTrueAdmin(user) || role === 'admin') return true;
+  if (isAdminPortalRole(user)) return true;
   return resolvedRank === 'OVERWATCH' || resolvedRank === 'FTH';
 }
 

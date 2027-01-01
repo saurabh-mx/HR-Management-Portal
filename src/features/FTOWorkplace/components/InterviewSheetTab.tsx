@@ -2409,6 +2409,7 @@ export function InterviewSheetTab({
                 currentUserId={currentUserId}
                 currentUserName={currentUserName}
                 currentFTORank={currentFTORank}
+                canPost={canLog}
                 canManageAll={canManage}
                 dbReady={dbReady}
                 onNoteCreated={onShadowNoteCreated}

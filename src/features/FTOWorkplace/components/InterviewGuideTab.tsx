@@ -33,7 +33,7 @@ import type { FTOGuideRecord } from '../types';
 interface InterviewGuideTabProps {
   customGuides: FTOGuideRecord[];
   currentUserName: string;
-  canManage: boolean;
+  canEditGuides: boolean;
   dbReady: boolean;
   onGuideCreated: (row: FTOGuideRecord) => void;
   onGuideUpdated: (row: FTOGuideRecord) => void;
@@ -226,7 +226,7 @@ function QuestionFormDialog({ editing, currentUserName, onClose, onSaved }: Ques
 export function InterviewGuideTab({
   customGuides,
   currentUserName,
-  canManage,
+  canEditGuides,
   dbReady,
   onGuideCreated,
   onGuideUpdated,
@@ -343,7 +343,7 @@ export function InterviewGuideTab({
                 Reset
               </button>
             )}
-            {canManage && (
+            {canEditGuides && (
               <button
                 type="button"
                 disabled={!dbReady}
@@ -416,7 +416,7 @@ export function InterviewGuideTab({
                     </span>
                   )}
                 </div>
-                {canManage && q.customRow && (
+                {canEditGuides && q.customRow && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
@@ -462,7 +462,7 @@ export function InterviewGuideTab({
         })}
       </div>
 
-      {formState.open && (
+      {formState.open && canEditGuides && (
         <QuestionFormDialog
           key={formState.editing ? `edit-q-${formState.editing.id}` : 'create-q'}
           editing={formState.editing}

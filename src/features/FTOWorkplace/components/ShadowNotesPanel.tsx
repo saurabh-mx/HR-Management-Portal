@@ -14,6 +14,7 @@ interface ShadowNotesPanelProps {
   currentUserId: string | null;
   currentUserName: string;
   currentFTORank: FTORank;
+  canPost: boolean;
   canManageAll: boolean;
   dbReady: boolean;
   onNoteCreated: (note: FTOShadowNoteRecord) => void;
@@ -28,6 +29,7 @@ export function ShadowNotesPanel({
   currentUserId,
   currentUserName,
   currentFTORank,
+  canPost,
   canManageAll,
   dbReady,
   onNoteCreated,
@@ -108,7 +110,9 @@ export function ShadowNotesPanel({
           <MessageSquarePlus className="w-4 h-4" />
           Shadow & Peer Notes ({relevantNotes.length})
         </h4>
-        <span className="text-[11px] text-slate-400">Available to FTT–FTH</span>
+        <span className="text-[11px] text-slate-400">
+          {canPost ? 'Available to FTO+' : 'View-only (FTT)'}
+        </span>
       </div>
 
       {error && (
@@ -117,22 +121,24 @@ export function ShadowNotesPanel({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex gap-2">
-        <input
-          type="text"
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={`Add shadow observation as ${currentFTORank}...`}
-          className="flex-1 rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-        />
-        <button
-          type="submit"
-          disabled={submitting || !draft.trim()}
-          className="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white border border-indigo-400/40 shrink-0"
-        >
-          {submitting ? 'Saving...' : 'Post'}
-        </button>
-      </form>
+      {canPost && (
+        <form onSubmit={handleSubmit} className="flex gap-2">
+          <input
+            type="text"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={`Add shadow observation as ${currentFTORank}...`}
+            className="flex-1 rounded-xl border border-white/10 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+          />
+          <button
+            type="submit"
+            disabled={submitting || !draft.trim()}
+            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white border border-indigo-400/40 shrink-0"
+          >
+            {submitting ? 'Saving...' : 'Post'}
+          </button>
+        </form>
+      )}
 
       {relevantNotes.length === 0 ? (
         <p className="text-xs text-slate-500 italic">No shadow notes logged yet.</p>
@@ -141,7 +147,7 @@ export function ShadowNotesPanel({
           {relevantNotes.map((n) => {
             const rankKey = (n.author_fto_rank || 'FTT') as FTORank;
             const rankMeta = FTO_RANK_META[rankKey] || FTO_RANK_META.FTT;
-            const canDelete = canManageAll || (currentUserId && n.author_id === currentUserId);
+            const canDelete = canManageAll || (canPost && Boolean(currentUserId && n.author_id === currentUserId));
             return (
               <div
                 key={n.id}
