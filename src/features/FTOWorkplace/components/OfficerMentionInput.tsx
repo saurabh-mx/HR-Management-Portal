@@ -10,6 +10,7 @@ import type { FTORankRecord, RosterEmployeeRow } from '../types';
 interface OfficerMentionInputProps {
   value: string;
   onChange: (nextValue: string) => void;
+  onSelectOfficer?: (employee: RosterEmployeeRow, ftoRank: FTORank | null) => void;
   allEmployees: RosterEmployeeRow[];
   rankRecords: FTORankRecord[];
   placeholder?: string;
@@ -44,6 +45,7 @@ function findActiveMention(text: string, caret: number): MentionMatch | null {
 export function OfficerMentionInput({
   value,
   onChange,
+  onSelectOfficer,
   allEmployees,
   rankRecords,
   placeholder,
@@ -71,14 +73,13 @@ export function OfficerMentionInput({
           explicit?.status || null,
         );
         const isFtd =
-          Boolean(explicit) ||
-          Boolean(emp.cert_fto) ||
-          (emp.sub_department || '').toLowerCase().includes('ftd') ||
-          Boolean(
-            emp.titles && /\bFT[HSTIO]\b/i.test(emp.titles),
-          ) ||
-          (Array.isArray(emp.led_sub_departments) &&
-            emp.led_sub_departments.some((d) => d.toLowerCase() === 'ftd'));
+          (explicit && explicit.status !== 'Removed') ||
+          (!explicit &&
+            (Boolean(emp.cert_fto) ||
+              (emp.sub_department || '').toLowerCase().includes('ftd') ||
+              Boolean(emp.titles && /\bFT[HSTIO]\b/i.test(emp.titles)) ||
+              (Array.isArray(emp.led_sub_departments) &&
+                emp.led_sub_departments.some((d) => d.toLowerCase() === 'ftd'))));
         const displayLabel = emp.badge_number
           ? `${emp.name} (${emp.badge_number})`
           : emp.name;
@@ -131,6 +132,7 @@ export function OfficerMentionInput({
     const nextCaret = (baseBefore + insertion).length;
 
     onChange(nextValue);
+    onSelectOfficer?.(opt.employee, opt.ftoRank);
     setIsOpen(false);
     setActiveIndex(0);
     setCaret(nextCaret);

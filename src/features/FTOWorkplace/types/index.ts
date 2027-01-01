@@ -1,11 +1,17 @@
 import type { FTORank } from '@/auth/roles/roleMatrix';
 
-export type FTOStatus = 'Active' | 'Inactive' | 'On Leave';
+export const FTO_STATUSES = ['Active', 'Inactive', 'LOA', 'Removed'] as const;
+export type FTOStatus = (typeof FTO_STATUSES)[number];
+
+export const FTO_DEPARTMENTS = ['ALL', 'LSPD', 'BCSO', 'SAPR'] as const;
+export type FTODepartment = (typeof FTO_DEPARTMENTS)[number];
 
 export interface FTORankRecord {
   employee_id: string;
   fto_rank: FTORank;
   status: FTOStatus;
+  fto_department?: FTODepartment | null;
+  is_overwatcher?: boolean | null;
   specialty: string | null;
   mentor_employee_id: string | null;
   notes: string | null;
@@ -52,6 +58,16 @@ export type ScorecardCriterionKey =
   | (typeof SCORECARD_CRITERIA)[number]['key']
   | (typeof CADET_SCORECARD_CRITERIA)[number]['key'];
 
+export interface FTOEvaluationEntry {
+  id: string;
+  officer_id?: string | null;
+  officer_name: string;
+  fto_rank?: string | null;
+  ratings: Partial<Record<ScorecardCriterionKey, number | null>>;
+  remarks?: string | null;
+  submitted_at?: string;
+}
+
 export interface InterviewScorecard {
   cv?: string | null;
   // Experienced Officer Test (out of 5 each -> /35)
@@ -67,6 +83,8 @@ export interface InterviewScorecard {
   confidence?: number | null;
   situation_awareness?: number | null;
   introduction?: number | null;
+  // Multi-FTO individual evaluations (top-level ratings store averaged scores)
+  evaluations?: FTOEvaluationEntry[] | null;
   // Evidence
   pov?: string | null;
   timestamp?: string | null;

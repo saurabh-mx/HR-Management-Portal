@@ -11,8 +11,11 @@ import {
   MapPin,
   Plus,
   Search,
+  Sparkles,
   Trash2,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Dialog,
@@ -33,6 +36,7 @@ import {
   APPLICATION_TYPES,
   INTERVIEW_OUTCOMES,
   type ApplicationType,
+  type FTOEvaluationEntry,
   type FTOInterviewRecord,
   type FTORankRecord,
   type FTOShadowNoteRecord,
@@ -42,12 +46,15 @@ import {
   type ScorecardCriterionKey,
 } from '../types';
 import {
+  buildAutoFinalRemark,
   buildInterviewsCsv,
   computeAttemptMap,
+  computeAverageFromEvaluations,
   computeScorecardSummary,
   formatScorecardText,
   getCandidateHistory,
   getCriteriaForType,
+  getVerdictFromPercent,
   sanitizeHttpUrl,
 } from '../utils/candidates';
 import { ShadowNotesPanel } from './ShadowNotesPanel';
@@ -112,18 +119,48 @@ function InterviewFormDialog({
   const [citizenId, setCitizenId] = useState(editing?.citizen_id || '');
   const [discordTag, setDiscordTag] = useState(editing?.discord_tag || '');
   const [cv, setCv] = useState(existingScorecard.cv || '');
-  const [ratings, setRatings] = useState<Partial<Record<ScorecardCriterionKey, number | null>>>({
-    sop: existingScorecard.sop ?? null,
-    ten_codes: existingScorecard.ten_codes ?? null,
-    situation_handling: existingScorecard.situation_handling ?? null,
-    penal_codes: existingScorecard.penal_codes ?? null,
-    case_laws: existingScorecard.case_laws ?? null,
-    amendments: existingScorecard.amendments ?? null,
-    basic_knowledge: existingScorecard.basic_knowledge ?? null,
-    confidence: existingScorecard.confidence ?? null,
-    situation_awareness: existingScorecard.situation_awareness ?? null,
-    introduction: existingScorecard.introduction ?? null,
+  const [evaluations, setEvaluations] = useState<FTOEvaluationEntry[]>(() => {
+    const existingEvals = existingScorecard.evaluations;
+    if (Array.isArray(existingEvals) && existingEvals.length > 0) {
+      return existingEvals;
+    }
+    return [
+      {
+        id: editing?.interviewer_id || currentUserId || 'eval-1',
+        officer_id: editing ? editing.interviewer_id : currentUserId,
+        officer_name: editing?.interviewer_name || currentUserName,
+        fto_rank: editing?.interviewer_fto_rank || currentFTORank,
+        ratings: {
+          sop: existingScorecard.sop ?? null,
+          ten_codes: existingScorecard.ten_codes ?? null,
+          situation_handling: existingScorecard.situation_handling ?? null,
+          penal_codes: existingScorecard.penal_codes ?? null,
+          case_laws: existingScorecard.case_laws ?? null,
+          amendments: existingScorecard.amendments ?? null,
+          basic_knowledge: existingScorecard.basic_knowledge ?? null,
+          confidence: existingScorecard.confidence ?? null,
+          situation_awareness: existingScorecard.situation_awareness ?? null,
+          introduction: existingScorecard.introduction ?? null,
+        },
+        remarks: editing?.notes || '',
+        submitted_at: editing?.updated_at || new Date().toISOString(),
+      },
+    ];
   });
+  const [activeEvalId, setActiveEvalId] = useState<string>(() => {
+    const existingEvals = existingScorecard.evaluations;
+    if (Array.isArray(existingEvals) && existingEvals.length > 0) {
+      const mine = existingEvals.find(
+        (ev) =>
+          (currentUserId && ev.officer_id === currentUserId) ||
+          ev.officer_name.toLowerCase() === currentUserName.toLowerCase(),
+      );
+      return mine ? mine.id : existingEvals[0].id;
+    }
+    return editing?.interviewer_id || currentUserId || 'eval-1';
+  });
+  const [showAddEvalPicker, setShowAddEvalPicker] = useState(false);
+  const [addEvalSearch, setAddEvalSearch] = useState('');
   const [officerPresent, setOfficerPresent] = useState(
     editing?.co_interviewers || editing?.interviewer_name || currentUserName,
   );
@@ -146,30 +183,57 @@ function InterviewFormDialog({
   const isCadetFormat = applicationType === 'Cadet Interview';
   const activeCriteria = useMemo(() => getCriteriaForType(applicationType), [applicationType]);
 
+  const activeEval =
+    evaluations.find((ev) => ev.id === activeEvalId) || evaluations[0];
+
+  const averageSummary = useMemo(
+    () => computeAverageFromEvaluations(evaluations, applicationType),
+    [evaluations, applicationType],
+  );
+
+  const sanitizedEvaluations = useMemo<FTOEvaluationEntry[]>(() => {
+    const allowedKeys = new Set<string>(activeCriteria.map((c) => c.key));
+    return evaluations.map((ev) => {
+      const filteredRatings: Partial<Record<ScorecardCriterionKey, number | null>> = {};
+      for (const key of allowedKeys) {
+        filteredRatings[key as ScorecardCriterionKey] =
+          ev.ratings?.[key as ScorecardCriterionKey] ?? null;
+      }
+      return {
+        ...ev,
+        ratings: filteredRatings,
+        remarks: (ev.remarks || '').trim() || null,
+      };
+    });
+  }, [evaluations, activeCriteria]);
+
   const scorecardDraft: InterviewScorecard = useMemo(() => {
+    const avg = averageSummary.averagedRatings;
     if (isCadetFormat) {
       return {
-        confidence: ratings.confidence ?? null,
-        basic_knowledge: ratings.basic_knowledge ?? null,
-        situation_awareness: ratings.situation_awareness ?? null,
-        introduction: ratings.introduction ?? null,
+        confidence: avg.confidence ?? null,
+        basic_knowledge: avg.basic_knowledge ?? null,
+        situation_awareness: avg.situation_awareness ?? null,
+        introduction: avg.introduction ?? null,
+        evaluations: sanitizedEvaluations,
         pov: pov.trim() || null,
         timestamp: timestamp.trim() || null,
       };
     }
     return {
       cv: cv.trim() || null,
-      sop: ratings.sop ?? null,
-      ten_codes: ratings.ten_codes ?? null,
-      situation_handling: ratings.situation_handling ?? null,
-      penal_codes: ratings.penal_codes ?? null,
-      case_laws: ratings.case_laws ?? null,
-      amendments: ratings.amendments ?? null,
-      basic_knowledge: ratings.basic_knowledge ?? null,
+      sop: avg.sop ?? null,
+      ten_codes: avg.ten_codes ?? null,
+      situation_handling: avg.situation_handling ?? null,
+      penal_codes: avg.penal_codes ?? null,
+      case_laws: avg.case_laws ?? null,
+      amendments: avg.amendments ?? null,
+      basic_knowledge: avg.basic_knowledge ?? null,
+      evaluations: sanitizedEvaluations,
       pov: pov.trim() || null,
       timestamp: timestamp.trim() || null,
     };
-  }, [isCadetFormat, cv, ratings, pov, timestamp]);
+  }, [isCadetFormat, cv, averageSummary.averagedRatings, sanitizedEvaluations, pov, timestamp]);
 
   const scorecardSummary = useMemo(
     () => computeScorecardSummary(scorecardDraft, applicationType),
@@ -177,7 +241,90 @@ function InterviewFormDialog({
   );
 
   const setCriterionScore = (key: ScorecardCriterionKey, value: number | null) => {
-    setRatings((prev) => ({ ...prev, [key]: value }));
+    setEvaluations((prev) =>
+      prev.map((ev) =>
+        ev.id === activeEval.id
+          ? {
+              ...ev,
+              ratings: { ...ev.ratings, [key]: value },
+              submitted_at: new Date().toISOString(),
+            }
+          : ev,
+      ),
+    );
+  };
+
+  const setActiveEvalRemarks = (remarks: string) => {
+    setEvaluations((prev) =>
+      prev.map((ev) =>
+        ev.id === activeEval.id
+          ? { ...ev, remarks, submitted_at: new Date().toISOString() }
+          : ev,
+      ),
+    );
+  };
+
+  const addEvaluatorFromOfficer = (emp: RosterEmployeeRow, ftoRank: string | null) => {
+    const label = emp.badge_number ? `${emp.name} (${emp.badge_number})` : emp.name;
+    setEvaluations((prev) => {
+      const existing = prev.find(
+        (ev) =>
+          (ev.officer_id && ev.officer_id === emp.id) ||
+          ev.officer_name.toLowerCase() === label.toLowerCase() ||
+          ev.officer_name.toLowerCase() === emp.name.toLowerCase(),
+      );
+      if (existing) {
+        setActiveEvalId(existing.id);
+        return prev;
+      }
+      const nextEntry: FTOEvaluationEntry = {
+        id: emp.id || `eval-${Date.now()}`,
+        officer_id: emp.id,
+        officer_name: label,
+        fto_rank: ftoRank,
+        ratings: {},
+        remarks: '',
+        submitted_at: new Date().toISOString(),
+      };
+      setActiveEvalId(nextEntry.id);
+      return [...prev, nextEntry];
+    });
+    setOfficerPresent((prev) => {
+      if (prev.toLowerCase().includes(emp.name.toLowerCase())) return prev;
+      const trimmed = prev.trim().replace(/[,\s]+$/, '');
+      return trimmed ? `${trimmed}, ${label}` : label;
+    });
+  };
+
+  const removeEvaluator = (id: string) => {
+    setEvaluations((prev) => {
+      if (prev.length <= 1) return prev;
+      const next = prev.filter((ev) => ev.id !== id);
+      if (activeEvalId === id && next[0]) {
+        setActiveEvalId(next[0].id);
+      }
+      return next;
+    });
+  };
+
+  const addEvalCandidates = useMemo(() => {
+    const q = addEvalSearch.trim().toLowerCase();
+    return allEmployees
+      .filter((emp) => {
+        if (!q) return true;
+        return (
+          emp.name.toLowerCase().includes(q) ||
+          (emp.badge_number || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 6);
+  }, [allEmployees, addEvalSearch]);
+
+  const handleApplyAverageRemark = () => {
+    const generated = buildAutoFinalRemark(evaluations, applicationType);
+    if (generated) {
+      setReviewAllOver(generated);
+    }
   };
 
   const handleCopyDraftScorecard = async () => {
@@ -242,6 +389,12 @@ function InterviewFormDialog({
       return;
     }
 
+    const finalNotes =
+      reviewAllOver.trim() ||
+      (averageSummary.evaluatorCount > 1
+        ? buildAutoFinalRemark(evaluations, applicationType)
+        : '');
+
     const payload = {
       candidate_name: cleanName,
       citizen_id: citizenId.trim() || null,
@@ -252,9 +405,9 @@ function InterviewFormDialog({
       location: resolvedLocation,
       co_interviewers: officerPresent.trim() || null,
       outcome,
-      score: scorecardSummary.percent,
+      score: averageSummary.percent,
       reapply_eligible_date: reapplyDate || null,
-      notes: reviewAllOver.trim() || null,
+      notes: finalNotes || null,
       scorecard: {
         ...scorecardDraft,
         pov: rawPov ? sanitizeHttpUrl(rawPov) : null,
@@ -505,27 +658,136 @@ function InterviewFormDialog({
             </div>
           </div>
 
-          {/* Scorecard Ratings (Out of 5) */}
+          {/* Individual FTO Scorecard Ratings (Auto-Averaged) */}
           <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h4 className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-                {isCadetFormat ? 'Everything Out of 5' : 'Interview Scorecard — Out of 5'}
-              </h4>
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                  {isCadetFormat ? 'Everything Out of 5' : 'Interview Scorecard — Out of 5'}
+                </h4>
+                <p className="text-[10px] text-slate-400 mt-0.5">
+                  Each tagged FTO adds their own scores &amp; remarks; the final score is the automatic average.
+                </p>
+              </div>
               <span className="px-2.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-xs font-extrabold text-indigo-200">
-                Total: {scorecardSummary.total}/{scorecardSummary.max}
-                {scorecardSummary.percent !== null ? ` (${scorecardSummary.percent}%)` : ''}
+                {evaluations.length > 1 ? 'Final Avg: ' : 'Total: '}
+                {averageSummary.total}/{averageSummary.max}
+                {averageSummary.percent !== null ? ` (${averageSummary.percent}%)` : ''}
               </span>
+            </div>
+
+            {/* Evaluator Tabs */}
+            <div className="flex flex-wrap items-center gap-2">
+              {evaluations.map((ev) => {
+                const evSum = averageSummary.perEvaluatorSummaries.find((s) => s.id === ev.id);
+                const isActive = ev.id === activeEval.id;
+                return (
+                  <div
+                    key={ev.id}
+                    className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs transition-all ${
+                      isActive
+                        ? 'bg-indigo-600/35 border-indigo-400 text-white shadow'
+                        : 'bg-slate-950 border-white/10 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setActiveEvalId(ev.id)}
+                      className="flex items-center gap-1.5 font-semibold"
+                    >
+                      <span>{ev.officer_name}</span>
+                      {evSum && evSum.ratedCount > 0 && (
+                        <span className="text-[10px] text-cyan-200 font-bold">
+                          {evSum.total}/{evSum.max}
+                        </span>
+                      )}
+                    </button>
+                    {evaluations.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeEvaluator(ev.id)}
+                        className="text-slate-400 hover:text-rose-300"
+                        title="Remove evaluator"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setShowAddEvalPicker((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-lg border border-dashed border-cyan-400/50 bg-cyan-500/10 hover:bg-cyan-500/20 px-2.5 py-1.5 text-xs font-bold text-cyan-200"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                Add FTO
+              </button>
+            </div>
+
+            {showAddEvalPicker && (
+              <div className="rounded-lg bg-slate-950 border border-cyan-500/30 p-2.5 space-y-2">
+                <input
+                  type="text"
+                  value={addEvalSearch}
+                  onChange={(e) => setAddEvalSearch(e.target.value)}
+                  placeholder="Search roster by name or badge to add evaluator..."
+                  className="w-full rounded-lg border border-white/15 bg-slate-900 px-3 py-1.5 text-xs text-white focus:outline-none focus:border-cyan-400"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto">
+                  {addEvalCandidates.map((emp) => (
+                    <button
+                      key={emp.id}
+                      type="button"
+                      onClick={() => {
+                        const explicit = rankRecords.find((r) => r.employee_id === emp.id);
+                        addEvaluatorFromOfficer(emp, explicit?.fto_rank || null);
+                        setAddEvalSearch('');
+                        setShowAddEvalPicker(false);
+                      }}
+                      className="text-left px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-indigo-600/30 border border-white/10 text-xs text-slate-200 truncate"
+                    >
+                      {emp.name} {emp.badge_number ? `(${emp.badge_number})` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Active Evaluator's Ratings */}
+            <div className="text-[11px] text-indigo-200 font-semibold flex items-center justify-between gap-2 pt-1">
+              <span>
+                Scoring as: <strong className="text-white">{activeEval.officer_name}</strong>
+                {activeEval.fto_rank ? ` (${activeEval.fto_rank})` : ''}
+              </span>
+              {(() => {
+                const evSum = averageSummary.perEvaluatorSummaries.find((s) => s.id === activeEval.id);
+                return evSum && evSum.ratedCount > 0 ? (
+                  <span className="text-cyan-200 font-bold">
+                    Individual: {evSum.total}/{evSum.max} ({evSum.percent}%)
+                  </span>
+                ) : null;
+              })()}
             </div>
 
             <div className="grid grid-cols-1 gap-2.5">
               {activeCriteria.map((criterion) => {
-                const value = ratings[criterion.key];
+                const value = activeEval.ratings?.[criterion.key];
+                const avgVal = averageSummary.averagedRatings[criterion.key];
                 return (
                   <div
                     key={criterion.key}
                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-slate-950/90 border border-white/10 px-3 py-2"
                   >
-                    <span className="text-xs font-bold text-slate-200">{criterion.label} :</span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-200">{criterion.label} :</span>
+                      {evaluations.length > 1 && typeof avgVal === 'number' && (
+                        <span className="text-[10px] font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 rounded px-1.5 py-0.5">
+                          Avg {avgVal}/5
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {[1, 2, 3, 4, 5].map((n) => {
                         const active = value === n;
@@ -573,6 +835,66 @@ function InterviewFormDialog({
                 );
               })}
             </div>
+
+            {/* Individual Remark for Active FTO */}
+            <div className="space-y-1 pt-1">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                {activeEval.officer_name}&apos;s Individual Remark
+              </label>
+              <textarea
+                rows={2}
+                value={activeEval.remarks || ''}
+                onChange={(e) => setActiveEvalRemarks(e.target.value)}
+                placeholder="Write this FTO's own feedback on the candidate..."
+                className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+              />
+            </div>
+
+            {/* Live Average Result Summary */}
+            {averageSummary.evaluatorCount > 0 && (
+              <div className="rounded-xl bg-slate-950 border border-indigo-400/30 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-extrabold text-white">
+                      Average Score: {averageSummary.total}/{averageSummary.max} ({averageSummary.percent}%)
+                    </span>
+                    {averageSummary.verdict && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${averageSummary.verdict.badgeClass}`}
+                      >
+                        {averageSummary.verdict.label}
+                      </span>
+                    )}
+                    <span className="text-[10px] text-slate-400">
+                      ({averageSummary.evaluatorCount} {averageSummary.evaluatorCount === 1 ? 'FTO scored' : 'FTOs scored'})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleApplyAverageRemark}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 border border-indigo-400/40"
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    Use Average Summary
+                  </button>
+                </div>
+                {evaluations.length > 1 && (
+                  <div className="flex flex-wrap gap-2 text-[11px] text-slate-300">
+                    {averageSummary.perEvaluatorSummaries.map((s) => (
+                      <span
+                        key={s.id}
+                        className="rounded bg-slate-900 border border-white/10 px-2 py-0.5"
+                      >
+                        {s.officer_name}:{' '}
+                        <strong className="text-cyan-200">
+                          {s.ratedCount > 0 ? `${s.total}/${s.max} (${s.percent}%)` : 'Unscored'}
+                        </strong>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Review & POV */}
@@ -606,6 +928,7 @@ function InterviewFormDialog({
                 <OfficerMentionInput
                   value={officerPresent}
                   onChange={setOfficerPresent}
+                  onSelectOfficer={(emp, ftoRank) => addEvaluatorFromOfficer(emp, ftoRank)}
                   allEmployees={allEmployees}
                   rankRecords={rankRecords}
                   placeholder="e.g. Alex Hawk (LT-705), @name or @badge"
@@ -1338,33 +1661,95 @@ export function InterviewSheetTab({
                         )}
                       </div>
 
-                      {/* Out of 5 Breakdown */}
+                      {/* Out of 5 Breakdown (Averaged) */}
                       {scSummary.ratedCount > 0 && (
-                        <div className={`grid gap-2 ${isCadet ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
-                          {criteria.map((c) => {
-                            const v = sc[c.key];
-                            return (
-                              <div
-                                key={c.key}
-                                className="rounded-lg bg-slate-950/90 border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
-                              >
-                                <span className="text-slate-400 truncate">{c.label}</span>
-                                <span
-                                  className={`font-extrabold shrink-0 ${
-                                    typeof v === 'number'
-                                      ? v >= 4
-                                        ? 'text-emerald-300'
-                                        : v >= 3
-                                          ? 'text-amber-300'
-                                          : 'text-rose-300'
-                                      : 'text-slate-500'
-                                  }`}
-                                >
-                                  {typeof v === 'number' ? `${v}/5` : '—'}
+                        <div className="space-y-2">
+                          {(() => {
+                            const v = getVerdictFromPercent(scSummary.percent);
+                            return v ? (
+                              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                <span className={`px-2 py-0.5 rounded-full border font-bold ${v.badgeClass}`}>
+                                  Final Verdict: {v.label} ({scSummary.percent}%)
                                 </span>
+                                {Array.isArray(sc.evaluations) && sc.evaluations.length > 1 && (
+                                  <span className="text-slate-400">
+                                    Averaged from {sc.evaluations.length} FTOs
+                                  </span>
+                                )}
                               </div>
-                            );
-                          })}
+                            ) : null;
+                          })()}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {criteria.map((c) => {
+                              const v = sc[c.key];
+                              return (
+                                <div
+                                  key={c.key}
+                                  className="rounded-lg bg-slate-950/90 border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                                >
+                                  <span className="text-slate-400 truncate">{c.label}</span>
+                                  <span
+                                    className={`font-extrabold shrink-0 ${
+                                      typeof v === 'number'
+                                        ? v >= 4
+                                          ? 'text-emerald-300'
+                                          : v >= 3
+                                            ? 'text-amber-300'
+                                            : 'text-rose-300'
+                                        : 'text-slate-500'
+                                    }`}
+                                  >
+                                    {typeof v === 'number' ? `${v}/5` : '—'}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Individual FTO Evaluations */}
+                      {Array.isArray(sc.evaluations) && sc.evaluations.length > 1 && (
+                        <div className="rounded-xl bg-slate-950/80 border border-white/10 p-3 space-y-2">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                            Individual FTO Evaluations ({sc.evaluations.length})
+                          </p>
+                          <div className="space-y-1.5">
+                            {sc.evaluations.map((ev) => {
+                              const evSum = computeScorecardSummary(
+                                ev.ratings as InterviewScorecard,
+                                attempt.application_type,
+                              );
+                              return (
+                                <div
+                                  key={ev.id}
+                                  className="rounded-lg bg-slate-900/90 border border-white/5 px-3 py-2 text-xs space-y-1"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="font-bold text-white">
+                                      {ev.officer_name}
+                                      {ev.fto_rank ? (
+                                        <span className="text-[10px] text-slate-400 font-normal">
+                                          {' '}
+                                          ({ev.fto_rank})
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                    <span className="font-extrabold text-cyan-200">
+                                      {evSum.ratedCount > 0
+                                        ? `${evSum.total}/${evSum.max} (${evSum.percent}%)`
+                                        : 'Unscored'}
+                                    </span>
+                                  </div>
+                                  {ev.remarks && (
+                                    <p className="text-[11px] text-slate-300 leading-relaxed">
+                                      {ev.remarks}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         </div>
                       )}
 

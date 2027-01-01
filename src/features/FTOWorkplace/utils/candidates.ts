@@ -2,8 +2,10 @@ import {
   CADET_SCORECARD_CRITERIA,
   SCORECARD_CRITERIA,
   type ApplicationType,
+  type FTOEvaluationEntry,
   type FTOInterviewRecord,
   type InterviewScorecard,
+  type ScorecardCriterionKey,
 } from '../types';
 
 export function normalizeLookupKey(value?: string | null): string {
@@ -186,6 +188,151 @@ export function computeScorecardSummary(
   };
 }
 
+export function getVerdictFromPercent(percent: number | null): {
+  label: string;
+  badgeClass: string;
+} | null {
+  if (percent === null || !Number.isFinite(percent)) return null;
+  if (percent >= 85) {
+    return {
+      label: 'Strong Pass',
+      badgeClass: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40',
+    };
+  }
+  if (percent >= 70) {
+    return {
+      label: 'Pass',
+      badgeClass: 'bg-green-500/20 text-green-200 border-green-400/40',
+    };
+  }
+  if (percent >= 55) {
+    return {
+      label: 'Borderline / Deferred',
+      badgeClass: 'bg-amber-500/20 text-amber-200 border-amber-400/40',
+    };
+  }
+  return {
+    label: 'Fail / Needs Work',
+    badgeClass: 'bg-rose-500/20 text-rose-200 border-rose-400/40',
+  };
+}
+
+/**
+ * Averages individual FTO evaluations per criterion and computes the final
+ * average total (/20 or /35) and percentage (/100).
+ */
+export function computeAverageFromEvaluations(
+  evaluations: FTOEvaluationEntry[],
+  applicationType?: ApplicationType | string | null,
+): {
+  averagedRatings: Partial<Record<ScorecardCriterionKey, number | null>>;
+  total: number;
+  max: number;
+  ratedCount: number;
+  percent: number | null;
+  evaluatorCount: number;
+  verdict: { label: string; badgeClass: string } | null;
+  perEvaluatorSummaries: Array<{
+    id: string;
+    officer_name: string;
+    total: number;
+    max: number;
+    ratedCount: number;
+    percent: number | null;
+  }>;
+} {
+  const criteria = getCriteriaForType(applicationType);
+  const max = criteria.length * 5;
+  const averagedRatings: Partial<Record<ScorecardCriterionKey, number | null>> = {};
+
+  for (const c of criteria) {
+    const vals: number[] = [];
+    for (const ev of evaluations) {
+      const v = ev.ratings?.[c.key];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        vals.push(v);
+      }
+    }
+    if (vals.length > 0) {
+      const avg = vals.reduce((acc, x) => acc + x, 0) / vals.length;
+      averagedRatings[c.key] = Math.round(avg * 10) / 10;
+    } else {
+      averagedRatings[c.key] = null;
+    }
+  }
+
+  const perEvaluatorSummaries = evaluations.map((ev) => {
+    let sum = 0;
+    let count = 0;
+    for (const c of criteria) {
+      const v = ev.ratings?.[c.key];
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        sum += v;
+        count++;
+      }
+    }
+    const roundedSum = Math.round(sum * 10) / 10;
+    return {
+      id: ev.id,
+      officer_name: ev.officer_name,
+      total: roundedSum,
+      max,
+      ratedCount: count,
+      percent: count > 0 ? Math.round((roundedSum / max) * 100) : null,
+    };
+  });
+
+  const scoredEvaluators = perEvaluatorSummaries.filter((s) => s.ratedCount > 0);
+  let total = 0;
+  let ratedCount = 0;
+  for (const c of criteria) {
+    const v = averagedRatings[c.key];
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      total += v;
+      ratedCount++;
+    }
+  }
+  const roundedTotal = Math.round(total * 10) / 10;
+  const percent =
+    scoredEvaluators.length > 0
+      ? Math.round(
+          scoredEvaluators.reduce((acc, s) => acc + (s.percent || 0), 0) /
+            scoredEvaluators.length,
+        )
+      : ratedCount > 0
+        ? Math.round((roundedTotal / max) * 100)
+        : null;
+
+  return {
+    averagedRatings,
+    total: roundedTotal,
+    max,
+    ratedCount,
+    percent,
+    evaluatorCount: scoredEvaluators.length,
+    verdict: getVerdictFromPercent(percent),
+    perEvaluatorSummaries,
+  };
+}
+
+export function buildAutoFinalRemark(
+  evaluations: FTOEvaluationEntry[],
+  applicationType?: ApplicationType | string | null,
+): string {
+  const avg = computeAverageFromEvaluations(evaluations, applicationType);
+  if (avg.evaluatorCount === 0) return '';
+  const header = `Final Average: ${avg.total}/${avg.max} (${avg.percent}%)${avg.verdict ? ` — ${avg.verdict.label}` : ''} across ${avg.evaluatorCount} ${avg.evaluatorCount === 1 ? 'FTO' : 'FTOs'}.`;
+  const lines = evaluations
+    .map((ev) => {
+      const s = avg.perEvaluatorSummaries.find((x) => x.id === ev.id);
+      const scorePart = s && s.ratedCount > 0 ? `${s.total}/${s.max} (${s.percent}%)` : 'No score';
+      const remarkPart = ev.remarks?.trim() ? ` — ${ev.remarks.trim()}` : '';
+      return `• ${ev.officer_name}: ${scorePart}${remarkPart}`;
+    })
+    .filter(Boolean);
+  return [header, ...lines].join('\n');
+}
+
 export function formatScorecardText(fields: {
   applicationType: ApplicationType | string;
   name: string;
@@ -202,10 +349,26 @@ export function formatScorecardText(fields: {
   const fmt = (val?: number | null) =>
     typeof val === 'number' && Number.isFinite(val) ? `${val}/5` : '';
   const summary = computeScorecardSummary(fields.scorecard, fields.applicationType);
+  const evals = (fields.scorecard.evaluations || []).filter(Boolean);
+  const verdict = getVerdictFromPercent(summary.percent);
   const totalLine =
     summary.ratedCount > 0
-      ? `Total : ${summary.total}/${summary.max} (${summary.percent}%)`
+      ? `Total${evals.length > 1 ? ' (Avg)' : ''} : ${summary.total}/${summary.max} (${summary.percent}%)${verdict ? ` - ${verdict.label}` : ''}`
       : '';
+
+  const evalBreakdownLines =
+    evals.length > 1
+      ? [
+          '',
+          `Individual FTO Scores (${evals.length}):`,
+          ...evals.map((ev) => {
+            const evSum = computeScorecardSummary(ev.ratings as InterviewScorecard, fields.applicationType);
+            const scoreStr = evSum.ratedCount > 0 ? `${evSum.total}/${evSum.max} (${evSum.percent}%)` : 'Unscored';
+            const remStr = ev.remarks?.trim() ? ` | ${ev.remarks.trim()}` : '';
+            return `- ${ev.officer_name}: ${scoreStr}${remStr}`;
+          }),
+        ]
+      : [];
 
   if (fields.applicationType === 'Cadet Interview') {
     return [
@@ -219,6 +382,7 @@ export function formatScorecardText(fields: {
       `Situation Awareness:- ${fmt(fields.scorecard.situation_awareness)}`,
       `INTRODUCTION:- ${fmt(fields.scorecard.introduction)}`,
       ...(totalLine ? [totalLine] : []),
+      ...evalBreakdownLines,
       `Remarks: ${fields.reviewAllOver}`,
       `fto involved :- ${fields.officerPresent}`,
       `pov: ${fields.pov}`,
@@ -241,6 +405,7 @@ export function formatScorecardText(fields: {
     `Amendments : ${fmt(fields.scorecard.amendments)}`,
     `Basic Knowledge : ${fmt(fields.scorecard.basic_knowledge)}`,
     ...(totalLine ? [totalLine] : []),
+    ...evalBreakdownLines,
     ``,
     `Officer Present : ${fields.officerPresent}`,
     `Review All Over : ${fields.reviewAllOver}`,
