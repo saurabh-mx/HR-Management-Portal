@@ -55,6 +55,29 @@ export function isStudentOrCadet(user: Partial<Employee> | null | undefined): bo
   );
 }
 
+export type FTORank = 'FTH' | 'FTS' | 'FTI' | 'FTO' | 'FTT';
+
+export const FTO_RANK_ORDER: Record<FTORank, number> = {
+  FTH: 5,
+  FTS: 4,
+  FTI: 3,
+  FTO: 2,
+  FTT: 1,
+};
+
+/**
+ * Extracts the highest FTO rank code found in an employee's `titles` string.
+ */
+export function parseFTORankFromTitles(titles?: string | null): FTORank | null {
+  if (!titles) return null;
+  if (/\bFTH\b/i.test(titles)) return 'FTH';
+  if (/\bFTS\b/i.test(titles)) return 'FTS';
+  if (/\bFTI\b/i.test(titles)) return 'FTI';
+  if (/\bFTO\b/i.test(titles)) return 'FTO';
+  if (/\bFTT\b/i.test(titles)) return 'FTT';
+  return null;
+}
+
 /**
  * Validates if the user belongs to or leads FTD (Field Training Division).
  */
@@ -62,12 +85,67 @@ export function isFTDMember(user: Partial<Employee> | null | undefined): boolean
   if (!user) return false;
   if (user.cert_fto) return true;
   if ((user.sub_department || '').toLowerCase().includes('ftd')) return true;
+  if (parseFTORankFromTitles(user.titles)) return true;
   if (Array.isArray(user.led_sub_departments)) {
     if (user.led_sub_departments.some(d => d.toLowerCase() === 'ftd')) {
       return true;
     }
   }
   return false;
+}
+
+/**
+ * Resolves an officer's effective FTO Workplace rank (FTH > FTS > FTI > FTO > FTT).
+ * Mirrors the server-side SQL helper `private.current_fto_rank()`.
+ */
+export function resolveUserFTORank(
+  user: Partial<Employee> | null | undefined,
+  explicitRank?: FTORank | null,
+  explicitStatus?: string | null,
+): FTORank | null {
+  if (!user) return null;
+  const role = (user.role || '').trim().toLowerCase();
+  if (isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr') {
+    return 'FTH';
+  }
+  if (explicitRank && (!explicitStatus || explicitStatus === 'Active')) {
+    return explicitRank;
+  }
+  const fromTitles = parseFTORankFromTitles(user.titles);
+  if (fromTitles) return fromTitles;
+  if (Array.isArray(user.led_sub_departments) && user.led_sub_departments.some(d => d.toLowerCase() === 'ftd')) {
+    return 'FTH';
+  }
+  if (user.cert_fto || (user.sub_department || '').toLowerCase().includes('ftd')) {
+    return 'FTO';
+  }
+  return null;
+}
+
+/**
+ * Validates if the user can open the FTO Workplace (FTT-FTH, FTD, HR, High Command, Admin).
+ */
+export function canAccessFTOWorkplace(
+  user: Partial<Employee> | null | undefined,
+  explicitRank?: FTORank | null,
+): boolean {
+  return resolveUserFTORank(user, explicitRank) !== null;
+}
+
+/**
+ * FTO (2) and above can log/update interviews and conduct training sessions.
+ */
+export function canLogFTORecords(rank: FTORank | null | undefined): boolean {
+  if (!rank) return false;
+  return FTO_RANK_ORDER[rank] >= FTO_RANK_ORDER.FTO;
+}
+
+/**
+ * FTS (4), FTH (5), HR, High Command, and Admins have full FTO management permissions.
+ */
+export function canManageFTO(rank: FTORank | null | undefined): boolean {
+  if (!rank) return false;
+  return FTO_RANK_ORDER[rank] >= FTO_RANK_ORDER.FTS;
 }
 
 /**

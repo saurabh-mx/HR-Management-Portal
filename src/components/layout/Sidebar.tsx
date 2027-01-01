@@ -15,11 +15,12 @@ import {
   PanelLeftOpen,
   Shield,
   Building,
-  GraduationCap
+  GraduationCap,
+  Briefcase
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/auth/hooks/useAuth';
-import { canAccessCadetAcademy } from '@/auth/roles/roleMatrix';
+import { canAccessCadetAcademy, canAccessFTOWorkplace } from '@/auth/roles/roleMatrix';
 import { getDepartmentColor, } from '@/styles/theme';
 
 const NavButton = ({ item, isActive, isCollapsed, deptColor, onClick }: any) => {
@@ -87,6 +88,9 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }: { isMobileOpen?: boolea
     { name: 'Documents', path: '/documents', icon: BookOpen },
     ...(canAccessCadetAcademy(profile) ? [
       { name: 'Cadet Academy', path: '/cadet-academy', icon: GraduationCap }
+    ] : []),
+    ...(canAccessFTOWorkplace(profile) ? [
+      { name: 'FTO Workplace', path: '/fto-workplace', icon: Briefcase }
     ] : []),
     ...(profile?.is_admin ? [
       { name: 'Audit Logs', path: '/audit-logs', icon: ClipboardList }

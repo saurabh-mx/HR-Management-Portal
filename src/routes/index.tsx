@@ -19,6 +19,7 @@ import SubDepartmentFeed from "@/features/SubDepartment";
 import IdentityCard from "@/features/Identity";
 import BodycamOverlay from "@/features/Bodycam";
 import CadetAcademy from "@/features/CadetAcademy";
+import FTOWorkplace from "@/features/FTOWorkplace";
 import ForcePasswordChange from "@/auth/components/ForcePasswordChange";
 import PendingApprovalScreen from "@/auth/components/PendingApprovalScreen";
 
@@ -88,6 +89,10 @@ export function AppRoutes() {
             <Route path="/cadet-academy/10-codes" element={<CadetAcademy key={`${profile?.id || 'guest'}-codes`} initialTab="ten_codes" />} />
             <Route path="/cadet-academy/priority-sequence" element={<CadetAcademy key={`${profile?.id || 'guest'}-priority`} initialTab="priority" />} />
             <Route path="/cadet-academy/radio-calls" element={<CadetAcademy key={`${profile?.id || 'guest'}-radio`} initialTab="radio_calls" />} />
+            <Route path="/fto-workplace" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
+            <Route path="/fto-workplace/guide" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
+            <Route path="/fto-workplace/training" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
+            <Route path="/fto-workplace/ranks" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/audit-logs" element={<AuditLogs />} />
             <Route path="/sub-department" element={<SubDepartmentFeed />} />
