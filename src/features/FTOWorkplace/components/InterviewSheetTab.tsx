@@ -34,9 +34,11 @@ import {
   INTERVIEW_OUTCOMES,
   type ApplicationType,
   type FTOInterviewRecord,
+  type FTORankRecord,
   type FTOShadowNoteRecord,
   type InterviewOutcome,
   type InterviewScorecard,
+  type RosterEmployeeRow,
   type ScorecardCriterionKey,
 } from '../types';
 import {
@@ -49,10 +51,13 @@ import {
   sanitizeHttpUrl,
 } from '../utils/candidates';
 import { ShadowNotesPanel } from './ShadowNotesPanel';
+import { OfficerMentionInput } from './OfficerMentionInput';
 
 interface InterviewSheetTabProps {
   interviews: FTOInterviewRecord[];
   shadowNotes: FTOShadowNoteRecord[];
+  allEmployees: RosterEmployeeRow[];
+  rankRecords: FTORankRecord[];
   currentUserId: string | null;
   currentUserName: string;
   currentFTORank: FTORank;
@@ -76,6 +81,8 @@ function toLocalDateTimeInput(iso?: string): string {
 interface InterviewFormDialogProps {
   editing: FTOInterviewRecord | null;
   allInterviews: FTOInterviewRecord[];
+  allEmployees: RosterEmployeeRow[];
+  rankRecords: FTORankRecord[];
   currentUserId: string | null;
   currentUserName: string;
   currentFTORank: FTORank;
@@ -87,6 +94,8 @@ interface InterviewFormDialogProps {
 function InterviewFormDialog({
   editing,
   allInterviews,
+  allEmployees,
+  rankRecords,
   currentUserId,
   currentUserName,
   currentFTORank,
@@ -591,14 +600,15 @@ function InterviewFormDialog({
 
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  {isCadetFormat ? 'FTO Involved :-' : 'Officer Present :'}
+                  {isCadetFormat ? 'FTO Involved :-' : 'Officer Present :'}{' '}
+                  <span className="text-indigo-300 font-normal normal-case">(type @ to tag from roster)</span>
                 </label>
-                <input
-                  type="text"
+                <OfficerMentionInput
                   value={officerPresent}
-                  onChange={(e) => setOfficerPresent(e.target.value)}
-                  placeholder="e.g. Alex Hawk (LT-705), John Doe (FTO), Jane Smith (FTT)"
-                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                  onChange={setOfficerPresent}
+                  allEmployees={allEmployees}
+                  rankRecords={rankRecords}
+                  placeholder="e.g. Alex Hawk (LT-705), @name or @badge"
                 />
               </div>
 
@@ -742,6 +752,8 @@ function InterviewFormDialog({
 export function InterviewSheetTab({
   interviews,
   shadowNotes,
+  allEmployees,
+  rankRecords,
   currentUserId,
   currentUserName,
   currentFTORank,
@@ -1159,6 +1171,8 @@ export function InterviewSheetTab({
           key={formState.editing ? `edit-${formState.editing.id}` : 'create-interview'}
           editing={formState.editing}
           allInterviews={interviews}
+          allEmployees={allEmployees}
+          rankRecords={rankRecords}
           currentUserId={currentUserId}
           currentUserName={currentUserName}
           currentFTORank={currentFTORank}

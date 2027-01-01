@@ -273,6 +273,8 @@ export default function FTOWorkplace() {
             <InterviewSheetTab
               interviews={interviews}
               shadowNotes={shadowNotes}
+              allEmployees={allEmployees}
+              rankRecords={rankRecords}
               currentUserId={profile?.id || null}
               currentUserName={currentUserName}
               currentFTORank={effectiveRank}
