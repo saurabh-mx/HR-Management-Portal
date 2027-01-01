@@ -55,9 +55,10 @@ export function isStudentOrCadet(user: Partial<Employee> | null | undefined): bo
   );
 }
 
-export type FTORank = 'FTH' | 'FTS' | 'FTI' | 'FTO' | 'FTT';
+export type FTORank = 'OVERWATCH' | 'FTH' | 'FTS' | 'FTI' | 'FTO' | 'FTT';
 
 export const FTO_RANK_ORDER: Record<FTORank, number> = {
+  OVERWATCH: 5,
   FTH: 5,
   FTS: 4,
   FTI: 3,
@@ -67,6 +68,7 @@ export const FTO_RANK_ORDER: Record<FTORank, number> = {
 
 /**
  * Extracts the highest FTO rank code found in an employee's `titles` string.
+ * Note: Intentionally does NOT match generic "Overwatch" strings (e.g. "ASD OVERWATCH" / "HEAT Overwatch").
  */
 export function parseFTORankFromTitles(titles?: string | null): FTORank | null {
   if (!titles) return null;
@@ -95,20 +97,29 @@ export function isFTDMember(user: Partial<Employee> | null | undefined): boolean
 }
 
 /**
- * Resolves an officer's effective FTO Workplace rank (FTH > FTS > FTI > FTO > FTT).
+ * Resolves an officer's effective FTO Workplace rank (OVERWATCH = FTH > FTS > FTI > FTO > FTT).
  * Mirrors the server-side SQL helper `private.current_fto_rank()`.
  */
 export function resolveUserFTORank(
   user: Partial<Employee> | null | undefined,
   explicitRank?: FTORank | null,
   explicitStatus?: string | null,
+  isOverwatcher?: boolean | null,
 ): FTORank | null {
   if (!user) return null;
   const role = (user.role || '').trim().toLowerCase();
-  if (isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr') {
+  const isElevated = isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr';
+
+  // Preserve explicit OVERWATCH designation even for High Command / Admin accounts
+  if (isOverwatcher || explicitRank === 'OVERWATCH') {
+    if (explicitStatus === 'Removed' && !isElevated) return null;
+    return 'OVERWATCH';
+  }
+  if (isElevated) {
     return 'FTH';
   }
-  if (explicitRank && (!explicitStatus || explicitStatus === 'Active')) {
+  if (explicitRank) {
+    if (explicitStatus === 'Removed') return null;
     return explicitRank;
   }
   const fromTitles = parseFTORankFromTitles(user.titles);
@@ -123,7 +134,7 @@ export function resolveUserFTORank(
 }
 
 /**
- * Validates if the user can open the FTO Workplace (FTT-FTH, FTD, HR, High Command, Admin).
+ * Validates if the user can open the FTO Workplace (FTT-FTH, OVERWATCH, FTD, HR, High Command, Admin).
  */
 export function canAccessFTOWorkplace(
   user: Partial<Employee> | null | undefined,
@@ -141,11 +152,25 @@ export function canLogFTORecords(rank: FTORank | null | undefined): boolean {
 }
 
 /**
- * FTS (4), FTH (5), HR, High Command, and Admins have full FTO management permissions.
+ * FTS (4), FTH (5), OVERWATCH (5), HR, High Command, and Admins have full FTO management permissions.
  */
 export function canManageFTO(rank: FTORank | null | undefined): boolean {
   if (!rank) return false;
   return FTO_RANK_ORDER[rank] >= FTO_RANK_ORDER.FTS;
+}
+
+/**
+ * Strictly gates the FTO Logs page to OVERWATCH, FTH, and Admin only (NOT FTS/FTI/FTO/FTT).
+ * Mirrors `private.can_view_fto_logs()` in SQL.
+ */
+export function canViewFTOLogs(
+  user: Partial<Employee> | null | undefined,
+  resolvedRank: FTORank | null | undefined,
+): boolean {
+  if (!user) return false;
+  const role = (user.role || '').trim().toLowerCase();
+  if (isTrueAdmin(user) || role === 'admin') return true;
+  return resolvedRank === 'OVERWATCH' || resolvedRank === 'FTH';
 }
 
 /**

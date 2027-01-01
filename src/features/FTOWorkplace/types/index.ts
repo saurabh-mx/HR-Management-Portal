@@ -216,4 +216,19 @@ export interface RosterEmployeeRow {
   citizen_id?: string | null;
 }
 
-export type WorkplaceTab = 'interviews' | 'guide' | 'training' | 'ranks';
+export interface FTOAuditLogRecord {
+  id: string;
+  table_name: string;
+  action: 'INSERT' | 'UPDATE' | 'DELETE';
+  record_id: string | null;
+  target_label: string | null;
+  actor_id: string | null;
+  actor_name: string;
+  actor_rank: string | null;
+  summary: string;
+  old_data: Record<string, unknown> | null;
+  new_data: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export type WorkplaceTab = 'interviews' | 'guide' | 'training' | 'ranks' | 'logs';

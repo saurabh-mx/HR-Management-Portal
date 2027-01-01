@@ -71,6 +71,7 @@ interface InterviewSheetTabProps {
   canLog: boolean;
   canManage: boolean;
   dbReady: boolean;
+  isRealtimeLive?: boolean;
   onInterviewCreated: (row: FTOInterviewRecord) => void;
   onInterviewUpdated: (row: FTOInterviewRecord) => void;
   onInterviewDeleted: (id: string) => void;
@@ -274,7 +275,6 @@ function InterviewFormDialog({
           ev.officer_name.toLowerCase() === emp.name.toLowerCase(),
       );
       if (existing) {
-        setActiveEvalId(existing.id);
         return prev;
       }
       const nextEntry: FTOEvaluationEntry = {
@@ -286,7 +286,7 @@ function InterviewFormDialog({
         remarks: '',
         submitted_at: new Date().toISOString(),
       };
-      setActiveEvalId(nextEntry.id);
+      // Keep the current FTO on their own tab so tagged co-FTOs can submit later.
       return [...prev, nextEntry];
     });
     setOfficerPresent((prev) => {
@@ -362,6 +362,8 @@ function InterviewFormDialog({
     [canManage],
   );
 
+  const requireScorecard = outcome !== 'Scheduled' && outcome !== 'No-Show';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -369,31 +371,67 @@ function InterviewFormDialog({
     const cleanName = candidateName.trim();
     const resolvedLocation =
       locationChoice === 'Other' ? customLocation.trim() : locationChoice;
-
-    if (!cleanName) {
-      setError('Candidate name is required.');
-      return;
-    }
-    if (!resolvedLocation) {
-      setError('Interview location is required.');
-      return;
-    }
-    const parsedDate = interviewDate ? new Date(interviewDate) : new Date();
-    if (Number.isNaN(parsedDate.getTime())) {
-      setError('Please enter a valid date and time.');
-      return;
-    }
     const rawPov = pov.trim();
-    if (rawPov && !sanitizeHttpUrl(rawPov)) {
-      setError('POV must be a valid http:// or https:// link (or leave it blank).');
-      return;
-    }
-
     const finalNotes =
       reviewAllOver.trim() ||
       (averageSummary.evaluatorCount > 1
         ? buildAutoFinalRemark(evaluations, applicationType)
         : '');
+
+    const missing: string[] = [];
+    if (!cleanName) missing.push('Name');
+    if (!isCadetFormat && !phoneNumber.trim()) missing.push('Ph No');
+    if (!citizenId.trim()) missing.push('CID');
+    if (!discordTag.trim()) missing.push('Discord ID');
+    if (!isCadetFormat && !cv.trim()) missing.push('CV');
+    if (!officerPresent.trim()) missing.push(isCadetFormat ? 'FTO Involved' : 'Officer Present');
+    if (!resolvedLocation) missing.push('Where (Location)');
+
+    if (requireScorecard) {
+      // Allow tagging co-FTOs who will score later — require all criteria on at least one evaluator
+      // (preferring the caller's own tab if present).
+      const hasFullyScoredEval = evaluations.some((ev) =>
+        activeCriteria.every((c) => {
+          const val = ev.ratings?.[c.key];
+          return typeof val === 'number' && Number.isFinite(val);
+        }),
+      );
+      if (!hasFullyScoredEval) {
+        const myEval =
+          evaluations.find(
+            (ev) =>
+              (currentUserId && ev.officer_id === currentUserId) ||
+              ev.officer_name.toLowerCase() === currentUserName.toLowerCase(),
+          ) || activeEval;
+        const missingRatings = activeCriteria
+          .filter((c) => {
+            const val = myEval.ratings?.[c.key];
+            return typeof val !== 'number' || !Number.isFinite(val);
+          })
+          .map((c) => c.label);
+        if (missingRatings.length > 0) {
+          missing.push(...missingRatings.map((label) => `${label} (/5)`));
+        }
+      }
+      if (!finalNotes) missing.push(isCadetFormat ? 'Remarks' : 'Review All Over');
+      if (!rawPov) missing.push('POV');
+      if (!timestamp.trim()) missing.push(isCadetFormat ? 'Time Stamp' : 'Timestamp');
+    }
+
+    if (missing.length > 0) {
+      setError(`Please fill in all required (*) fields: ${missing.join(', ')}.`);
+      return;
+    }
+
+    const parsedDate = interviewDate ? new Date(interviewDate) : new Date();
+    if (Number.isNaN(parsedDate.getTime())) {
+      setError('Please enter a valid date and time.');
+      return;
+    }
+    if (rawPov && !sanitizeHttpUrl(rawPov)) {
+      setError('POV must be a valid http:// or https:// link.');
+      return;
+    }
 
     const payload = {
       candidate_name: cleanName,
@@ -542,7 +580,7 @@ function InterviewFormDialog({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-1">
+        <form onSubmit={handleSubmit} noValidate className="space-y-4 mt-1">
           {error && (
             <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 px-3.5 py-2.5 text-sm text-rose-200">
               {error}
@@ -588,7 +626,7 @@ function InterviewFormDialog({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  {isCadetFormat ? 'Name : *' : 'Name - *'}
+                  {isCadetFormat ? 'Name :' : 'Name -'} <span className="text-rose-400">*</span>
                 </label>
                 <input
                   required
@@ -603,9 +641,10 @@ function InterviewFormDialog({
               {!isCadetFormat && (
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Ph No -
+                    Ph No - <span className="text-rose-400">*</span>
                   </label>
                   <input
+                    required
                     type="text"
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
@@ -617,9 +656,10 @@ function InterviewFormDialog({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  {isCadetFormat ? 'CID:' : 'CID -'}
+                  {isCadetFormat ? 'CID:' : 'CID -'} <span className="text-rose-400">*</span>
                 </label>
                 <input
+                  required
                   type="text"
                   value={citizenId}
                   onChange={(e) => setCitizenId(e.target.value)}
@@ -630,9 +670,10 @@ function InterviewFormDialog({
 
               <div className={`space-y-1 ${isCadetFormat ? 'sm:col-span-2' : ''}`}>
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Discord ID:
+                  Discord ID: <span className="text-rose-400">*</span>
                 </label>
                 <input
+                  required
                   type="text"
                   value={discordTag}
                   onChange={(e) => setDiscordTag(e.target.value)}
@@ -644,9 +685,11 @@ function InterviewFormDialog({
               {!isCadetFormat && (
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    CV: <span className="text-slate-500 font-normal normal-case">(link or summary)</span>
+                    CV: <span className="text-rose-400">*</span>{' '}
+                    <span className="text-slate-500 font-normal normal-case">(link or summary)</span>
                   </label>
                   <input
+                    required
                     type="text"
                     value={cv}
                     onChange={(e) => setCv(e.target.value)}
@@ -781,7 +824,9 @@ function InterviewFormDialog({
                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-slate-950/90 border border-white/10 px-3 py-2"
                   >
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-200">{criterion.label} :</span>
+                      <span className="text-xs font-bold text-slate-200">
+                        {criterion.label} : {requireScorecard && <span className="text-rose-400">*</span>}
+                      </span>
                       {evaluations.length > 1 && typeof avgVal === 'number' && (
                         <span className="text-[10px] font-bold text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 rounded px-1.5 py-0.5">
                           Avg {avgVal}/5
@@ -905,9 +950,11 @@ function InterviewFormDialog({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  {isCadetFormat ? 'Remarks:' : 'Review All Over :'}
+                  {isCadetFormat ? 'Remarks:' : 'Review All Over :'}{' '}
+                  {requireScorecard && <span className="text-rose-400">*</span>}
                 </label>
                 <textarea
+                  required={requireScorecard}
                   rows={3}
                   value={reviewAllOver}
                   onChange={(e) => setReviewAllOver(e.target.value)}
@@ -923,6 +970,7 @@ function InterviewFormDialog({
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   {isCadetFormat ? 'FTO Involved :-' : 'Officer Present :'}{' '}
+                  <span className="text-rose-400">*</span>{' '}
                   <span className="text-indigo-300 font-normal normal-case">(type @ to tag from roster)</span>
                 </label>
                 <OfficerMentionInput
@@ -938,9 +986,11 @@ function InterviewFormDialog({
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   {isCadetFormat ? 'POV' : 'POV:'}{' '}
-                  <span className="text-slate-500 font-normal normal-case">(optional https:// link)</span>
+                  {requireScorecard && <span className="text-rose-400">*</span>}{' '}
+                  <span className="text-slate-500 font-normal normal-case">(https:// link)</span>
                 </label>
                 <input
+                  required={requireScorecard}
                   type="url"
                   value={pov}
                   onChange={(e) => setPov(e.target.value)}
@@ -951,9 +1001,11 @@ function InterviewFormDialog({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  {isCadetFormat ? 'Time Stamp' : 'Timestamp:'}
+                  {isCadetFormat ? 'Time Stamp' : 'Timestamp:'}{' '}
+                  {requireScorecard && <span className="text-rose-400">*</span>}
                 </label>
                 <input
+                  required={requireScorecard}
                   type="text"
                   value={timestamp}
                   onChange={(e) => setTimestamp(e.target.value)}
@@ -1042,6 +1094,12 @@ function InterviewFormDialog({
             </div>
           </div>
 
+          {error && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-200">
+              {error}
+            </div>
+          )}
+
           <DialogFooter className="gap-2 pt-2 flex-wrap">
             <button
               type="button"
@@ -1072,6 +1130,323 @@ function InterviewFormDialog({
   );
 }
 
+interface AddMyScoreDialogProps {
+  interview: FTOInterviewRecord;
+  currentUserId: string | null;
+  currentUserName: string;
+  currentFTORank: FTORank;
+  onClose: () => void;
+  onSubmitted: (updated: FTOInterviewRecord) => void;
+}
+
+function AddMyScoreDialog({
+  interview,
+  currentUserId,
+  currentUserName,
+  currentFTORank,
+  onClose,
+  onSubmitted,
+}: AddMyScoreDialogProps) {
+  const criteria = useMemo(
+    () => getCriteriaForType(interview.application_type),
+    [interview.application_type],
+  );
+  const baseEvals = useMemo<FTOEvaluationEntry[]>(() => {
+    const sc = interview.scorecard || {};
+    if (Array.isArray(sc.evaluations) && sc.evaluations.length > 0) {
+      return sc.evaluations;
+    }
+    return [
+      {
+        id: interview.interviewer_id || 'eval-1',
+        officer_id: interview.interviewer_id,
+        officer_name: interview.interviewer_name,
+        fto_rank: interview.interviewer_fto_rank,
+        ratings: {
+          sop: sc.sop ?? null,
+          ten_codes: sc.ten_codes ?? null,
+          situation_handling: sc.situation_handling ?? null,
+          penal_codes: sc.penal_codes ?? null,
+          case_laws: sc.case_laws ?? null,
+          amendments: sc.amendments ?? null,
+          basic_knowledge: sc.basic_knowledge ?? null,
+          confidence: sc.confidence ?? null,
+          situation_awareness: sc.situation_awareness ?? null,
+          introduction: sc.introduction ?? null,
+        },
+        remarks: interview.notes || '',
+        submitted_at: interview.updated_at,
+      },
+    ];
+  }, [interview]);
+
+  const existingMine = useMemo(
+    () =>
+      baseEvals.find(
+        (ev) =>
+          (currentUserId && ev.officer_id === currentUserId) ||
+          ev.officer_name.toLowerCase() === currentUserName.toLowerCase(),
+      ) || null,
+    [baseEvals, currentUserId, currentUserName],
+  );
+
+  const [ratings, setRatings] = useState<Partial<Record<ScorecardCriterionKey, number | null>>>(() => ({
+    ...(existingMine?.ratings || {}),
+  }));
+  const [remarks, setRemarks] = useState(existingMine?.remarks || '');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const previewEvals = useMemo<FTOEvaluationEntry[]>(() => {
+    const mineEntry: FTOEvaluationEntry = {
+      id: currentUserId || existingMine?.id || `eval-${currentUserName}`,
+      officer_id: currentUserId,
+      officer_name: currentUserName,
+      fto_rank: currentFTORank,
+      ratings,
+      remarks: remarks.trim() || null,
+      submitted_at: new Date().toISOString(),
+    };
+    const others = baseEvals.filter(
+      (ev) =>
+        !(
+          (currentUserId && ev.officer_id === currentUserId) ||
+          ev.officer_name.toLowerCase() === currentUserName.toLowerCase()
+        ),
+    );
+    return [...others, mineEntry];
+  }, [baseEvals, currentUserId, currentUserName, currentFTORank, existingMine?.id, ratings, remarks]);
+
+  const previewAvg = useMemo(
+    () => computeAverageFromEvaluations(previewEvals, interview.application_type),
+    [previewEvals, interview.application_type],
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const missing = criteria
+      .filter((c) => typeof ratings[c.key] !== 'number' || !Number.isFinite(ratings[c.key]))
+      .map((c) => `${c.label} (/5)`);
+    if (!remarks.trim()) missing.push('Your Remark');
+
+    if (missing.length > 0) {
+      setError(`Please complete all required (*) fields: ${missing.join(', ')}.`);
+      return;
+    }
+
+    const cleanRatings: Partial<Record<ScorecardCriterionKey, number | null>> = {};
+    for (const c of criteria) {
+      cleanRatings[c.key] = ratings[c.key] ?? null;
+    }
+
+    setSaving(true);
+    try {
+      // Primary path: atomic server-side RPC (row-locked, zero race conditions, works across FTO+)
+      const { data: rpcData, error: rpcError } = await supabase.rpc('submit_fto_evaluation', {
+        p_interview_id: interview.id,
+        p_ratings: cleanRatings,
+        p_remarks: remarks.trim(),
+      });
+
+      if (!rpcError && rpcData) {
+        logAuditAction(
+          'FTO_SCORE_SUBMITTED',
+          interview.candidate_name,
+          `Submitted individual score (${previewAvg.total}/${previewAvg.max} avg)`,
+          currentUserName,
+        );
+        onSubmitted(rpcData as FTOInterviewRecord);
+        onClose();
+        return;
+      }
+
+      // Fallback if submit_fto_evaluation RPC hasn't been installed yet
+      if (rpcError && rpcError.code === 'PGRST202') {
+        const nextAvg = computeAverageFromEvaluations(previewEvals, interview.application_type);
+        const existingSc = interview.scorecard || {};
+        const nextScorecard: InterviewScorecard = {
+          ...existingSc,
+          ...nextAvg.averagedRatings,
+          evaluations: previewEvals,
+        };
+        const coBase = (interview.co_interviewers || interview.interviewer_name || '').trim();
+        const nextCo = coBase.toLowerCase().includes(currentUserName.toLowerCase())
+          ? coBase
+          : coBase
+            ? `${coBase}, ${currentUserName}`
+            : currentUserName;
+        const autoNotes = buildAutoFinalRemark(previewEvals, interview.application_type);
+
+        const { data: updData, error: updError } = await supabase
+          .from('fto_interviews')
+          .update({
+            scorecard: nextScorecard,
+            score: nextAvg.percent,
+            co_interviewers: nextCo,
+            notes: autoNotes || interview.notes,
+          })
+          .eq('id', interview.id)
+          .select()
+          .single();
+
+        if (updError) {
+          setError(
+            `${updError.message} Run supabase/fto_panel_scoring.sql in Supabase SQL Editor for multi-FTO scoring & live realtime updates.`,
+          );
+          return;
+        }
+        if (updData) {
+          logAuditAction(
+            'FTO_SCORE_SUBMITTED',
+            interview.candidate_name,
+            `Submitted individual score (${nextAvg.total}/${nextAvg.max} avg)`,
+            currentUserName,
+          );
+          onSubmitted(updData as FTOInterviewRecord);
+          onClose();
+        }
+        return;
+      }
+
+      setError(rpcError?.message || 'Unable to submit score.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="bg-slate-950/95 border border-white/15 text-slate-100 max-w-xl max-h-[90vh] overflow-y-auto shadow-2xl">
+        <DialogHeader>
+          <DialogTitle className="text-lg font-bold text-white">
+            {existingMine ? 'Update My Score' : 'Add My Score'} — {interview.candidate_name}
+          </DialogTitle>
+          <DialogDescription className="text-xs text-slate-400">
+            {interview.application_type} · Submitting as <strong className="text-white">{currentUserName}</strong> ({currentFTORank}). The final average score updates automatically for everyone.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <div className="space-y-2.5">
+            {criteria.map((c) => {
+              const value = ratings[c.key];
+              return (
+                <div
+                  key={c.key}
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-slate-900/90 border border-white/10 px-3 py-2"
+                >
+                  <span className="text-xs font-bold text-slate-200">
+                    {c.label} : <span className="text-rose-400">*</span>
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {[1, 2, 3, 4, 5].map((n) => {
+                      const active = value === n;
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setRatings((prev) => ({ ...prev, [c.key]: active ? null : n }))}
+                          className={`w-8 h-8 rounded-lg text-xs font-extrabold border transition-all ${
+                            active
+                              ? n >= 4
+                                ? 'bg-emerald-600 text-white border-emerald-400'
+                                : n === 3
+                                  ? 'bg-amber-600 text-white border-amber-400'
+                                  : 'bg-rose-600 text-white border-rose-400'
+                              : 'bg-slate-950 text-slate-400 border-white/10 hover:text-white hover:bg-slate-800'
+                          }`}
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                    <input
+                      type="number"
+                      min={0}
+                      max={5}
+                      step={0.5}
+                      value={value === null || value === undefined ? '' : value}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          setRatings((prev) => ({ ...prev, [c.key]: null }));
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 5) {
+                          setRatings((prev) => ({ ...prev, [c.key]: parsed }));
+                        }
+                      }}
+                      placeholder="/5"
+                      className="w-14 h-8 rounded-lg border border-white/15 bg-slate-950 px-2 text-center text-xs text-white focus:outline-none focus:border-indigo-400"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="space-y-1">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Your Individual Remark <span className="text-rose-400">*</span>
+            </label>
+            <textarea
+              rows={3}
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="Write your own evaluation & recommendation for this candidate..."
+              className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+            />
+          </div>
+
+          {/* Live Preview of New Final Average */}
+          <div className="rounded-xl bg-indigo-950/40 border border-indigo-400/30 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div>
+              <p className="font-extrabold text-white">
+                Updated Final Average: {previewAvg.total}/{previewAvg.max}
+                {previewAvg.percent !== null ? ` (${previewAvg.percent}%)` : ''}
+              </p>
+              <p className="text-[11px] text-slate-300">
+                Across {previewAvg.evaluatorCount} {previewAvg.evaluatorCount === 1 ? 'FTO' : 'FTOs'} (auto-updates live)
+              </p>
+            </div>
+            {previewAvg.verdict && (
+              <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold ${previewAvg.verdict.badgeClass}`}>
+                {previewAvg.verdict.label}
+              </span>
+            )}
+          </div>
+
+          {error && (
+            <div className="rounded-xl bg-rose-500/15 border border-rose-500/30 px-3.5 py-2.5 text-xs text-rose-200">
+              {error}
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-slate-300 bg-slate-800 border border-white/10"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 border border-indigo-400/40"
+            >
+              {saving ? 'Submitting...' : existingMine ? 'Update My Score' : 'Submit My Score'}
+            </button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function InterviewSheetTab({
   interviews,
   shadowNotes,
@@ -1083,6 +1458,7 @@ export function InterviewSheetTab({
   canLog,
   canManage,
   dbReady,
+  isRealtimeLive,
   onInterviewCreated,
   onInterviewUpdated,
   onInterviewDeleted,
@@ -1100,7 +1476,41 @@ export function InterviewSheetTab({
     editing: null,
   });
   const [historyTarget, setHistoryTarget] = useState<FTOInterviewRecord | null>(null);
+  const [scoreTarget, setScoreTarget] = useState<FTOInterviewRecord | null>(null);
   const [copiedAttemptId, setCopiedAttemptId] = useState<string | null>(null);
+
+  const liveHistoryTarget = useMemo(
+    () =>
+      historyTarget
+        ? interviews.find((r) => r.id === historyTarget.id) || historyTarget
+        : null,
+    [historyTarget, interviews],
+  );
+  const liveScoreTarget = useMemo(
+    () =>
+      scoreTarget
+        ? interviews.find((r) => r.id === scoreTarget.id) || scoreTarget
+        : null,
+    [scoreTarget, interviews],
+  );
+
+  const hasCurrentUserScored = (row: FTOInterviewRecord) => {
+    const evals = row.scorecard?.evaluations;
+    if (Array.isArray(evals)) {
+      return evals.some(
+        (ev) =>
+          ((currentUserId && ev.officer_id === currentUserId) ||
+            ev.officer_name.toLowerCase() === currentUserName.toLowerCase()) &&
+          Object.values(ev.ratings || {}).some((v) => typeof v === 'number'),
+      );
+    }
+    return Boolean(
+      currentUserId &&
+        row.interviewer_id === currentUserId &&
+        row.score !== null &&
+        row.score !== undefined,
+    );
+  };
   const [deleteTarget, setDeleteTarget] = useState<FTOInterviewRecord | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -1280,6 +1690,15 @@ export function InterviewSheetTab({
               <Download className="w-3.5 h-3.5" />
               Export CSV
             </button>
+            {isRealtimeLive && (
+              <span
+                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                title="Live updates enabled — scores sync automatically across all open tabs"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                Live
+              </span>
+            )}
             {canLog && (
               <button
                 type="button"
@@ -1446,6 +1865,17 @@ export function InterviewSheetTab({
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
+                          {canLog && dbReady && (row.outcome !== 'Blacklisted' || canManage) && (
+                            <button
+                              type="button"
+                              onClick={() => setScoreTarget(row)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/45 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold whitespace-nowrap"
+                              title="Add or update your own individual FTO score & remark"
+                            >
+                              <UserPlus className="w-3 h-3" />
+                              {hasCurrentUserScored(row) ? 'My Score' : 'Add Score'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => setHistoryTarget(row)}
@@ -1512,14 +1942,30 @@ export function InterviewSheetTab({
         />
       )}
 
+      {/* Quick Add / Update My Score Dialog */}
+      {liveScoreTarget && (
+        <AddMyScoreDialog
+          key={`score-${liveScoreTarget.id}-${currentUserId || currentUserName}`}
+          interview={liveScoreTarget}
+          currentUserId={currentUserId}
+          currentUserName={currentUserName}
+          currentFTORank={currentFTORank}
+          onClose={() => setScoreTarget(null)}
+          onSubmitted={(updated) => {
+            onInterviewUpdated(updated);
+            if (historyTarget?.id === updated.id) setHistoryTarget(updated);
+          }}
+        />
+      )}
+
       {/* Candidate History Timeline Dialog */}
-      <Dialog open={!!historyTarget} onOpenChange={(next) => !next && setHistoryTarget(null)}>
+      <Dialog open={!!liveHistoryTarget} onOpenChange={(next) => !next && setHistoryTarget(null)}>
         <DialogContent className="bg-slate-950/95 border border-white/15 text-slate-100 max-w-2xl max-h-[88vh] overflow-y-auto shadow-2xl">
-          {historyTarget && (
+          {liveHistoryTarget && (
             <>
               <DialogHeader>
                 <DialogTitle className="text-xl font-bold text-white flex items-center gap-2.5 flex-wrap">
-                  <span>{historyTarget.candidate_name}</span>
+                  <span>{liveHistoryTarget.candidate_name}</span>
                   <span
                     className={`px-2.5 py-0.5 rounded-full border text-xs font-bold ${
                       historyList.length > 1
@@ -1532,9 +1978,9 @@ export function InterviewSheetTab({
                 </DialogTitle>
                 <DialogDescription className="text-slate-400 text-xs">
                   {[
-                    historyTarget.citizen_id && `Citizen ID: ${historyTarget.citizen_id}`,
-                    historyTarget.discord_tag && `Discord: ${historyTarget.discord_tag}`,
-                    historyTarget.phone_number && `Phone: ${historyTarget.phone_number}`,
+                    liveHistoryTarget.citizen_id && `Citizen ID: ${liveHistoryTarget.citizen_id}`,
+                    liveHistoryTarget.discord_tag && `Discord: ${liveHistoryTarget.discord_tag}`,
+                    liveHistoryTarget.phone_number && `Phone: ${liveHistoryTarget.phone_number}`,
                   ]
                     .filter(Boolean)
                     .join(' · ') || 'No additional identifiers recorded.'}
@@ -1553,7 +1999,7 @@ export function InterviewSheetTab({
                     <div
                       key={attempt.id}
                       className={`rounded-xl border p-4 space-y-3 ${
-                        attempt.id === historyTarget.id
+                        attempt.id === liveHistoryTarget.id
                           ? 'bg-indigo-950/30 border-indigo-400/40'
                           : 'bg-slate-900/70 border-white/10'
                       }`}
@@ -1585,6 +2031,16 @@ export function InterviewSheetTab({
                           >
                             {attempt.outcome}
                           </span>
+                          {canLog && dbReady && (attempt.outcome !== 'Blacklisted' || canManage) && (
+                            <button
+                              type="button"
+                              onClick={() => setScoreTarget(attempt)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-indigo-400/40 bg-indigo-500/20 hover:bg-indigo-500/35 text-[11px] font-bold text-indigo-200"
+                            >
+                              <UserPlus className="w-3 h-3" />
+                              {hasCurrentUserScored(attempt) ? 'Update My Score' : 'Add My Score'}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={async () => {
@@ -1808,8 +2264,8 @@ export function InterviewSheetTab({
 
               <ShadowNotesPanel
                 targetType="interview"
-                targetId={historyTarget.id}
-                targetLabel={historyTarget.candidate_name}
+                targetId={liveHistoryTarget.id}
+                targetLabel={liveHistoryTarget.candidate_name}
                 notes={shadowNotes}
                 currentUserId={currentUserId}
                 currentUserName={currentUserName}

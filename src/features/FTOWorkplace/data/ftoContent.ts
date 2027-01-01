@@ -13,9 +13,25 @@ export interface FTORankMeta {
   permissions: string[];
 }
 
-export const FTO_RANK_LIST: FTORank[] = ['FTH', 'FTS', 'FTI', 'FTO', 'FTT'];
+export const FTO_RANK_LIST: FTORank[] = ['OVERWATCH', 'FTH', 'FTS', 'FTI', 'FTO', 'FTT'];
 
 export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
+  OVERWATCH: {
+    code: 'OVERWATCH',
+    fullName: 'FTO Overwatch',
+    level: 5,
+    badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
+    accentHex: '#38bdf8',
+    summary: 'High Command oversight over the entire Field Training Division across LSPD, BCSO, and SAPR. Permissions are equal to FTH.',
+    interviewRole: 'Full oversight equal to FTH — reviews scores, decisions, blacklists, appeals, and audit trail.',
+    trainingRole: 'Oversees training integrity, final evaluations, FTH leadership, and division standards.',
+    permissions: [
+      'Equal authority to FTH across every FTO tool',
+      'Full access to FTO Logs (scores, edits & rank changes)',
+      'Assign & manage FTH / FTS / FTI / FTO / FTT ranks',
+      'Approve Solo Clearance, blacklist & delete records',
+    ],
+  },
   FTH: {
     code: 'FTH',
     fullName: 'Field Training Head',

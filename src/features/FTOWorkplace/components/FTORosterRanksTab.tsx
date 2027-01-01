@@ -39,7 +39,7 @@ interface FTORosterRanksTabProps {
   onRankSaved: (row: FTORankRecord) => void;
 }
 
-type RosterSectionKey = 'OVERWATCHER' | FTORank;
+type RosterSectionKey = 'OVERWATCHER' | Exclude<FTORank, 'OVERWATCH'>;
 
 interface RosterEntry {
   employee: RosterEmployeeRow;
@@ -135,7 +135,9 @@ function AssignRankDialog({
   const [ftoDepartment, setFtoDepartment] = useState<FTODepartment>(
     existing?.fto_department || normalizeDept(employee?.department),
   );
-  const [isOverwatcher, setIsOverwatcher] = useState<boolean>(Boolean(existing?.is_overwatcher));
+  const [isOverwatcher, setIsOverwatcher] = useState<boolean>(
+    Boolean(existing?.is_overwatcher || existing?.fto_rank === 'OVERWATCH'),
+  );
   const [specialty, setSpecialty] = useState(existing?.specialty || '');
   const [notes, setNotes] = useState(existing?.notes || '');
   const [error, setError] = useState<string | null>(null);
@@ -152,7 +154,8 @@ function AssignRankDialog({
     setSaving(true);
     setError(null);
     try {
-      const effectiveRank: FTORank = isOverwatcher ? 'FTH' : ftoRank;
+      const effectiveRank: FTORank = isOverwatcher ? 'OVERWATCH' : ftoRank;
+      const effectiveOverwatcher = isOverwatcher || effectiveRank === 'OVERWATCH';
       const effectiveDept: FTODepartment = ftoDepartment;
 
       const { data, error: upsErr } = await supabase
@@ -163,8 +166,8 @@ function AssignRankDialog({
             fto_rank: effectiveRank,
             status,
             fto_department: effectiveDept,
-            is_overwatcher: isOverwatcher,
-            specialty: specialty.trim() || (isOverwatcher ? 'Overwatcher' : null),
+            is_overwatcher: effectiveOverwatcher,
+            specialty: specialty.trim() || (effectiveOverwatcher ? 'Overwatcher' : null),
             notes: notes.trim() || null,
             updated_by_id: currentUserId,
             updated_by_name: currentUserName,
@@ -176,8 +179,8 @@ function AssignRankDialog({
 
       if (upsErr) {
         const hint =
-          upsErr.code === 'PGRST204' || upsErr.message.includes('fto_ranks_status_check')
-            ? ' Run supabase/fto_roster_sync.sql in Supabase SQL Editor first.'
+          upsErr.code === 'PGRST204' || upsErr.message.includes('fto_ranks_status_check') || upsErr.message.includes('fto_ranks_fto_rank_check')
+            ? ' Run supabase/fto_roster_sync.sql and supabase/fto_overwatch_logs.sql in Supabase SQL Editor first.'
             : '';
         setError(`${upsErr.message}${hint}`);
         return;
@@ -186,7 +189,7 @@ function AssignRankDialog({
         logAuditAction(
           'FTO_RANK_UPDATED',
           selectedEmp?.name || empId,
-          `FTO-only update: ${isOverwatcher ? 'OVERWATCHER' : effectiveRank} · ${effectiveDept} · ${status}`,
+          `FTO-only update: ${effectiveOverwatcher ? 'OVERWATCH' : effectiveRank} · ${effectiveDept} · ${status}`,
           currentUserName,
         );
         onSaved(data as FTORankRecord);
@@ -246,13 +249,13 @@ function AssignRankDialog({
               onChange={(e) => {
                 setIsOverwatcher(e.target.checked);
                 if (e.target.checked) {
-                  setFtoRank('FTH');
+                  setFtoRank('OVERWATCH');
                   setFtoDepartment('ALL');
                 }
               }}
               className="rounded border-sky-400/50"
             />
-            <span>Mark as <strong>OVERWATCHER</strong> (shown across LSPD, BCSO & SAPR)</span>
+            <span>Mark as <strong>OVERWATCH</strong> (equal to FTH + FTO Logs access)</span>
           </label>
 
           <div className="grid grid-cols-2 gap-3">
@@ -260,8 +263,15 @@ function AssignRankDialog({
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">FTO Rank</label>
               <select
                 disabled={isOverwatcher}
-                value={isOverwatcher ? 'FTH' : ftoRank}
-                onChange={(e) => setFtoRank(e.target.value as FTORank)}
+                value={isOverwatcher ? 'OVERWATCH' : ftoRank}
+                onChange={(e) => {
+                  const next = e.target.value as FTORank;
+                  setFtoRank(next);
+                  if (next === 'OVERWATCH') {
+                    setIsOverwatcher(true);
+                    setFtoDepartment('ALL');
+                  }
+                }}
                 className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-60"
               >
                 {FTO_RANK_LIST.map((r) => (
@@ -432,8 +442,10 @@ export function FTORosterRanksTab({
         rankSource = 'role';
       }
 
-      const isOverwatcher = Boolean(explicit?.is_overwatcher);
-      const section: RosterSectionKey = isOverwatcher ? 'OVERWATCHER' : resolvedRank;
+      const isOverwatcher = Boolean(explicit?.is_overwatcher || resolvedRank === 'OVERWATCH');
+      if (isOverwatcher) resolvedRank = 'OVERWATCH';
+      const section: RosterSectionKey =
+        isOverwatcher || resolvedRank === 'OVERWATCH' ? 'OVERWATCHER' : resolvedRank;
       const ftoDepartment: FTODepartment = explicit?.fto_department
         ? normalizeDept(explicit.fto_department)
         : normalizeDept(emp.department);
@@ -476,7 +488,7 @@ export function FTORosterRanksTab({
   }, [roster, deptFilter]);
 
   const countsByRank = useMemo(() => {
-    const map: Record<FTORank, number> = { FTH: 0, FTS: 0, FTI: 0, FTO: 0, FTT: 0 };
+    const map: Record<FTORank, number> = { OVERWATCH: 0, FTH: 0, FTS: 0, FTI: 0, FTO: 0, FTT: 0 };
     deptScopedRoster.forEach((r) => {
       map[r.rank]++;
     });
@@ -584,7 +596,7 @@ export function FTORosterRanksTab({
           </h2>
           <span className="text-xs text-slate-400">{deptScopedRoster.length} Shown</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3">
           {FTO_RANK_LIST.map((code) => {
             const meta = FTO_RANK_META[code];
             const isSelected = rankFilter === code;

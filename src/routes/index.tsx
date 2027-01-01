@@ -93,6 +93,7 @@ export function AppRoutes() {
             <Route path="/fto-workplace/guide" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
             <Route path="/fto-workplace/training" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
             <Route path="/fto-workplace/ranks" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
+            <Route path="/fto-workplace/logs" element={<FTOWorkplace key={`${profile?.id || 'guest'}-fto`} />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/audit-logs" element={<AuditLogs />} />
             <Route path="/sub-department" element={<SubDepartmentFeed />} />

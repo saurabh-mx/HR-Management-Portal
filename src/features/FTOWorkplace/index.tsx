@@ -9,16 +9,19 @@ import {
   Database,
   GraduationCap,
   Lock,
+  ScrollText,
 } from 'lucide-react';
 import { useAuth } from '@/auth/hooks/useAuth';
 import {
   canLogFTORecords,
   canManageFTO,
+  canViewFTOLogs,
   resolveUserFTORank,
 } from '@/auth/roles/roleMatrix';
 import { supabase } from '@/lib/supabase/supabaseClient';
 import { FTO_RANK_META } from './data/ftoContent';
 import type {
+  FTOAuditLogRecord,
   FTOGuideRecord,
   FTOInterviewRecord,
   FTORankRecord,
@@ -32,18 +35,21 @@ import { InterviewSheetTab } from './components/InterviewSheetTab';
 import { InterviewGuideTab } from './components/InterviewGuideTab';
 import { TrainingHubTab } from './components/TrainingHubTab';
 import { FTORosterRanksTab } from './components/FTORosterRanksTab';
+import { FTOLogsTab } from './components/FTOLogsTab';
 
 const TAB_ROUTES: Record<WorkplaceTab, string> = {
   interviews: '/fto-workplace',
   guide: '/fto-workplace/guide',
   training: '/fto-workplace/training',
   ranks: '/fto-workplace/ranks',
+  logs: '/fto-workplace/logs',
 };
 
 function getTabFromPath(pathname: string): WorkplaceTab {
   if (pathname.startsWith('/fto-workplace/guide')) return 'guide';
   if (pathname.startsWith('/fto-workplace/training')) return 'training';
   if (pathname.startsWith('/fto-workplace/ranks')) return 'ranks';
+  if (pathname.startsWith('/fto-workplace/logs')) return 'logs';
   return 'interviews';
 }
 
@@ -60,10 +66,14 @@ export default function FTOWorkplace() {
   const [trainees, setTrainees] = useState<FTOTraineeRecord[]>([]);
   const [guides, setGuides] = useState<FTOGuideRecord[]>([]);
   const [shadowNotes, setShadowNotes] = useState<FTOShadowNoteRecord[]>([]);
+  const [auditLogs, setAuditLogs] = useState<FTOAuditLogRecord[]>([]);
+  const [logsReady, setLogsReady] = useState(false);
 
   const [missingTables, setMissingTables] = useState<string[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadingData, setLoadingData] = useState(true);
+  const [isRealtimeLive, setIsRealtimeLive] = useState(false);
+  const [isLogsLive, setIsLogsLive] = useState(false);
 
   const myRankRecord = useMemo(
     () => rankRecords.find((r) => r.employee_id === profile?.id) || null,
@@ -74,10 +84,12 @@ export default function FTOWorkplace() {
     profile,
     myRankRecord?.fto_rank || null,
     myRankRecord?.status || null,
+    myRankRecord?.is_overwatcher || null,
   );
   const hasAccess = effectiveRank !== null;
   const canLog = canLogFTORecords(effectiveRank);
   const canManage = canManageFTO(effectiveRank);
+  const canSeeLogs = canViewFTOLogs(profile, effectiveRank);
   const dbReady = missingTables.length === 0;
 
   const currentUserName = profile
@@ -146,6 +158,108 @@ export default function FTOWorkplace() {
     };
   }, [profile?.id]);
 
+  // Realtime sync: when any FTO logs/updates a score, refresh all open browsers instantly
+  useEffect(() => {
+    if (!dbReady || !hasAccess) return;
+    const channel = supabase
+      .channel('fto_interviews_live')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'fto_interviews' },
+        (payload) => {
+          if (payload.eventType === 'INSERT' && payload.new) {
+            const incoming = payload.new as FTOInterviewRecord;
+            setInterviews((prev) => {
+              if (prev.some((x) => x.id === incoming.id)) {
+                return prev.map((x) => (x.id === incoming.id ? incoming : x));
+              }
+              return [incoming, ...prev];
+            });
+          } else if (payload.eventType === 'UPDATE' && payload.new) {
+            const incoming = payload.new as FTOInterviewRecord;
+            setInterviews((prev) => prev.map((x) => (x.id === incoming.id ? incoming : x)));
+          } else if (payload.eventType === 'DELETE' && payload.old) {
+            const oldId = (payload.old as { id?: string }).id;
+            if (oldId) {
+              setInterviews((prev) => prev.filter((x) => x.id !== oldId));
+            }
+          }
+        },
+      )
+      .subscribe((status) => {
+        setIsRealtimeLive(status === 'SUBSCRIBED');
+      });
+
+    return () => {
+      setIsRealtimeLive(false);
+      supabase.removeChannel(channel);
+    };
+  }, [dbReady, hasAccess]);
+
+  const fetchAuditLogs = useMemo(
+    () => async () => {
+      if (!canSeeLogs) return;
+      const { data, error } = await supabase
+        .from('fto_audit_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (error) {
+        if (isMissingTableError(error)) {
+          setLogsReady(false);
+        }
+        return;
+      }
+      setLogsReady(true);
+      if (data) setAuditLogs(data as FTOAuditLogRecord[]);
+    },
+    [canSeeLogs],
+  );
+
+  useEffect(() => {
+    if (!canSeeLogs) return;
+    let cancelled = false;
+    supabase
+      .from('fto_audit_logs')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(300)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          if (isMissingTableError(error)) setLogsReady(false);
+          return;
+        }
+        setLogsReady(true);
+        if (data) setAuditLogs(data as FTOAuditLogRecord[]);
+      });
+
+    const channel = supabase
+      .channel('fto_audit_logs_live')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'fto_audit_logs' },
+        (payload) => {
+          if (payload.new) {
+            const incoming = payload.new as FTOAuditLogRecord;
+            setLogsReady(true);
+            setAuditLogs((prev) =>
+              prev.some((x) => x.id === incoming.id) ? prev : [incoming, ...prev].slice(0, 300),
+            );
+          }
+        },
+      )
+      .subscribe((status) => {
+        setIsLogsLive(status === 'SUBSCRIBED');
+      });
+
+    return () => {
+      cancelled = true;
+      setIsLogsLive(false);
+      supabase.removeChannel(channel);
+    };
+  }, [canSeeLogs]);
+
   if (!hasAccess) {
     return (
       <div className="p-8 min-h-[70vh] flex items-center justify-center">
@@ -174,6 +288,9 @@ export default function FTOWorkplace() {
     { id: 'guide', label: 'Interview Guide', icon: BookOpen },
     { id: 'training', label: 'Training Hub', icon: GraduationCap, badge: trainees.length },
     { id: 'ranks', label: 'FTO Ranks & Roster', icon: Award },
+    ...(canSeeLogs
+      ? [{ id: 'logs' as WorkplaceTab, label: 'FTO Logs', icon: ScrollText, badge: logsReady ? auditLogs.length : undefined }]
+      : []),
   ];
 
   return (
@@ -281,6 +398,7 @@ export default function FTOWorkplace() {
               canLog={canLog}
               canManage={canManage}
               dbReady={dbReady}
+              isRealtimeLive={isRealtimeLive}
               onInterviewCreated={(row) => setInterviews((prev) => [row, ...prev])}
               onInterviewUpdated={(row) =>
                 setInterviews((prev) => prev.map((x) => (x.id === row.id ? row : x)))
@@ -359,6 +477,24 @@ export default function FTOWorkplace() {
                 })
               }
             />
+          )}
+          {activeTab === 'logs' && (
+            canSeeLogs ? (
+              <FTOLogsTab
+                logs={auditLogs}
+                logsReady={logsReady}
+                isLive={isLogsLive}
+                onRefresh={fetchAuditLogs}
+              />
+            ) : (
+              <div className="rounded-2xl bg-slate-950/95 border border-white/10 p-10 text-center space-y-3 shadow-xl">
+                <Lock className="w-8 h-8 text-rose-400 mx-auto" />
+                <h2 className="text-xl font-bold text-white">Restricted to OVERWATCH, FTH &amp; Admin</h2>
+                <p className="text-sm text-slate-400 max-w-md mx-auto">
+                  FTO Logs are only accessible to OVERWATCH, Field Training Head (FTH), and Administrators.
+                </p>
+              </div>
+            )
           )}
         </>
       )}

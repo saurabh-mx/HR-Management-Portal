@@ -71,6 +71,7 @@ export function OfficerMentionInput({
           },
           explicit?.fto_rank || null,
           explicit?.status || null,
+          explicit?.is_overwatcher || null,
         );
         const isFtd =
           (explicit && explicit.status !== 'Removed') ||
