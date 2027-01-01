@@ -129,6 +129,7 @@ export const TRAINEE_STATUSES = [
   'In Training',
   'Ready for Eval',
   'Cleared for Solo',
+  'Failed',
   'Needs Remediation',
   'On Hold',
   'Dropped',

@@ -143,7 +143,8 @@ export const TRAINEE_STATUS_STYLES: Record<TraineeStatus, string> = {
   'In Training': 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30',
   'Ready for Eval': 'bg-amber-500/15 text-amber-300 border-amber-500/30',
   'Cleared for Solo': 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-  'Needs Remediation': 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+  Failed: 'bg-rose-600/25 text-rose-200 border-rose-500/40',
+  'Needs Remediation': 'bg-orange-500/15 text-orange-300 border-orange-500/30',
   'On Hold': 'bg-slate-500/15 text-slate-300 border-slate-500/30',
   Dropped: 'bg-red-900/30 text-red-300 border-red-500/40',
 };

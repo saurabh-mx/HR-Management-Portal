@@ -503,13 +503,13 @@ export function TrainingHubTab({
 
   const canEditTrainee = (t: FTOTraineeRecord) => {
     if (canManage) return true;
-    return canLog && t.status !== 'Cleared for Solo';
+    return canLog && t.status !== 'Cleared for Solo' && t.status !== 'Failed';
   };
 
   const allowedStatusesFor = (t: FTOTraineeRecord): readonly TraineeStatus[] => {
     if (canManage) return TRAINEE_STATUSES;
-    if (t.status === 'Cleared for Solo') return ['Cleared for Solo'];
-    return TRAINEE_STATUSES.filter((s) => s !== 'Cleared for Solo');
+    if (t.status === 'Cleared for Solo' || t.status === 'Failed') return [t.status];
+    return TRAINEE_STATUSES.filter((s) => s !== 'Cleared for Solo' && s !== 'Failed');
   };
 
   const updateTrainee = async (
@@ -963,13 +963,16 @@ export function TrainingHubTab({
 
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                      Status {!canManage && '(FTS/FTH signs Solo)'}
+                      Status {!canManage && '(FTS+ sets Solo / Failed)'}
                     </label>
                     <select
                       disabled={!editable || savingDetail}
                       value={selectedTrainee.status}
                       onChange={(e) => {
                         const nextStatus = e.target.value as TraineeStatus;
+                        if ((nextStatus === 'Cleared for Solo' || nextStatus === 'Failed') && !canManage) {
+                          return;
+                        }
                         const patch: Partial<FTOTraineeRecord> = { status: nextStatus };
                         if (nextStatus === 'Cleared for Solo') {
                           patch.cleared_by_name = currentUserName;
