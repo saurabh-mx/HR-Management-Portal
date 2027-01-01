@@ -461,6 +461,7 @@ export default function FTOWorkplace() {
               rankRecords={rankRecords}
               interviews={interviews}
               trainees={trainees}
+              shadowNotes={shadowNotes}
               currentUserId={profile?.id || null}
               currentUserName={currentUserName}
               canManage={canManage}

@@ -22,16 +22,20 @@ import {
   type FTODepartment,
   type FTOInterviewRecord,
   type FTORankRecord,
+  type FTOShadowNoteRecord,
   type FTOStatus,
   type FTOTraineeRecord,
   type RosterEmployeeRow,
 } from '../types';
+import { FTOReportCardModal } from './FTOReportCardModal';
+import { buildOfficerReport } from '../utils/officerReport';
 
 interface FTORosterRanksTabProps {
   allEmployees: RosterEmployeeRow[];
   rankRecords: FTORankRecord[];
   interviews: FTOInterviewRecord[];
   trainees: FTOTraineeRecord[];
+  shadowNotes: FTOShadowNoteRecord[];
   currentUserId: string | null;
   currentUserName: string;
   canManage: boolean;
@@ -367,6 +371,7 @@ export function FTORosterRanksTab({
   rankRecords,
   interviews,
   trainees,
+  shadowNotes,
   currentUserId,
   currentUserName,
   canManage,
@@ -381,6 +386,7 @@ export function FTORosterRanksTab({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
+  const [reportTarget, setReportTarget] = useState<RosterEntry | null>(null);
   const [editingTarget, setEditingTarget] = useState<{
     open: boolean;
     employee: RosterEmployeeRow | null;
@@ -391,24 +397,6 @@ export function FTORosterRanksTab({
 
   const roster = useMemo<RosterEntry[]>(() => {
     const rankMap = new Map(rankRecords.map((r) => [r.employee_id, r]));
-    const interviewCountById = new Map<string, number>();
-    const interviewCountByName = new Map<string, number>();
-    for (const iv of interviews) {
-      if (iv.interviewer_id) {
-        interviewCountById.set(iv.interviewer_id, (interviewCountById.get(iv.interviewer_id) || 0) + 1);
-      } else {
-        const key = iv.interviewer_name.toLowerCase();
-        interviewCountByName.set(key, (interviewCountByName.get(key) || 0) + 1);
-      }
-    }
-
-    const sessionsByTrainer = new Map<string, number>();
-    for (const tr of trainees) {
-      for (const s of tr.sessions || []) {
-        const key = (s.trainer_name || '').toLowerCase();
-        if (key) sessionsByTrainer.set(key, (sessionsByTrainer.get(key) || 0) + 1);
-      }
-    }
 
     const entries: RosterEntry[] = [];
     for (const emp of allEmployees) {
@@ -450,12 +438,7 @@ export function FTORosterRanksTab({
         ? normalizeDept(explicit.fto_department)
         : normalizeDept(emp.department);
 
-      const nameKey = emp.name.toLowerCase();
-      const ivCount =
-        (interviewCountById.get(emp.id) || 0) + (interviewCountByName.get(nameKey) || 0);
-      const sessCount = Array.from(sessionsByTrainer.entries())
-        .filter(([k]) => k.includes(nameKey))
-        .reduce((acc, [, v]) => acc + v, 0);
+      const report = buildOfficerReport(emp, interviews, trainees, shadowNotes);
 
       entries.push({
         employee: emp,
@@ -467,8 +450,8 @@ export function FTORosterRanksTab({
         status: explicit ? normalizeStatus(explicit.status) : 'Active',
         specialty: explicit?.specialty || null,
         notes: explicit?.notes || null,
-        interviewsCount: ivCount,
-        sessionsCount: sessCount,
+        interviewsCount: report.interviews.length,
+        sessionsCount: report.sessions.length,
       });
     }
 
@@ -478,7 +461,7 @@ export function FTORosterRanksTab({
       if (diff !== 0) return diff;
       return a.employee.name.localeCompare(b.employee.name);
     });
-  }, [allEmployees, rankRecords, interviews, trainees, hasExplicitRoster, showUnassigned]);
+  }, [allEmployees, rankRecords, interviews, trainees, shadowNotes, hasExplicitRoster, showUnassigned]);
 
   const deptScopedRoster = useMemo(() => {
     if (deptFilter === 'ALL') return roster;
@@ -774,11 +757,16 @@ export function FTORosterRanksTab({
                     </thead>
                     <tbody className="divide-y divide-white/5">
                       {items.map((entry) => (
-                        <tr key={entry.employee.id} className="hover:bg-white/5 transition-colors">
+                        <tr
+                          key={entry.employee.id}
+                          onClick={() => setReportTarget(entry)}
+                          className="hover:bg-indigo-500/10 cursor-pointer transition-colors group"
+                          title="Click to open FTO Report Card"
+                        >
                           <td className="px-4 py-2.5 text-xs text-slate-300 whitespace-nowrap">
                             {entry.employee.rank || entry.employee.role}
                           </td>
-                          <td className="px-4 py-2.5 font-bold text-white whitespace-nowrap">
+                          <td className="px-4 py-2.5 font-bold text-white group-hover:text-indigo-200 transition-colors whitespace-nowrap">
                             {entry.employee.name}
                           </td>
                           <td className="px-4 py-2.5 text-xs text-slate-300 whitespace-nowrap">
@@ -789,7 +777,10 @@ export function FTORosterRanksTab({
                               {entry.ftoDepartment === 'ALL' ? 'Shared' : entry.ftoDepartment}
                             </span>
                           </td>
-                          <td className="px-4 py-2.5 whitespace-nowrap">
+                          <td
+                            className="px-4 py-2.5 whitespace-nowrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
                             {canManage && dbReady ? (
                               <select
                                 disabled={updatingId === entry.employee.id}
@@ -824,7 +815,10 @@ export function FTORosterRanksTab({
                             {entry.sessionsCount}
                           </td>
                           {canManage && (
-                            <td className="px-4 py-2.5 text-right">
+                            <td
+                              className="px-4 py-2.5 text-right"
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               <button
                                 type="button"
                                 disabled={!dbReady}
@@ -851,6 +845,21 @@ export function FTORosterRanksTab({
             );
           })}
         </div>
+      )}
+
+      {reportTarget && (
+        <FTOReportCardModal
+          employee={reportTarget.employee}
+          ftoRank={reportTarget.rank}
+          ftoStatus={reportTarget.status}
+          ftoDepartment={reportTarget.ftoDepartment}
+          specialty={reportTarget.specialty}
+          notes={reportTarget.notes}
+          allInterviews={interviews}
+          allTrainees={trainees}
+          allShadowNotes={shadowNotes}
+          onClose={() => setReportTarget(null)}
+        />
       )}
 
       {editingTarget.open && (
