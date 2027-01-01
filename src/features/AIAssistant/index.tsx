@@ -1,4 +1,4 @@
-import { useMemo, useState, useRef, useEffect } from 'react';
+import { useMemo, useState, useRef, useEffect, type PointerEvent as ReactPointerEvent } from 'react';
 import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, getToolOrDynamicToolName, isTextUIPart, isToolUIPart } from 'ai/ui';
 import {
@@ -13,6 +13,7 @@ import {
   Loader2,
   Trash2,
   Lock,
+  GripVertical,
 } from 'lucide-react';
 import { useAuth } from '@/auth/hooks/useAuth';
 import { supabase } from '@/lib/supabase/supabaseClient';
@@ -111,12 +112,90 @@ function getReadableErrorMessage(error: Error): string {
   return raw.slice(0, 260);
 }
 
+const LAUNCHER_POS_KEY = 'sasp_ai_launcher_pos_v1';
+const DRAWER_POS_KEY = 'sasp_ai_drawer_pos_v1';
+const VIEWPORT_MARGIN = 12;
+const DRAG_THRESHOLD_PX = 5;
+
+interface DragPosition {
+  x: number;
+  y: number;
+}
+
+interface DragState {
+  pointerId: number;
+  startClientX: number;
+  startClientY: number;
+  startLeft: number;
+  startTop: number;
+  width: number;
+  height: number;
+  moved: boolean;
+}
+
+function clampPosition(pos: DragPosition, width: number, height: number): DragPosition {
+  const maxX = Math.max(VIEWPORT_MARGIN, window.innerWidth - width - VIEWPORT_MARGIN);
+  const maxY = Math.max(VIEWPORT_MARGIN, window.innerHeight - height - VIEWPORT_MARGIN);
+  return {
+    x: Math.min(Math.max(VIEWPORT_MARGIN, pos.x), maxX),
+    y: Math.min(Math.max(VIEWPORT_MARGIN, pos.y), maxY),
+  };
+}
+
+function readStoredPosition(key: string): DragPosition | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DragPosition>;
+    if (
+      typeof parsed.x === 'number' &&
+      Number.isFinite(parsed.x) &&
+      typeof parsed.y === 'number' &&
+      Number.isFinite(parsed.y)
+    ) {
+      return { x: parsed.x, y: parsed.y };
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null;
+}
+
+function writeStoredPosition(key: string, pos: DragPosition) {
+  try {
+    window.localStorage.setItem(key, JSON.stringify({ x: Math.round(pos.x), y: Math.round(pos.y) }));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export function AIAssistant() {
   const { profile } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
+  );
+  const [launcherPos, setLauncherPos] = useState<DragPosition | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const stored = readStoredPosition(LAUNCHER_POS_KEY);
+    return stored ? clampPosition(stored, 180, 58) : null;
+  });
+  const [drawerPos, setDrawerPos] = useState<DragPosition | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const stored = readStoredPosition(DRAWER_POS_KEY);
+    return stored ? clampPosition(stored, 440, 680) : null;
+  });
+  const [draggingTarget, setDraggingTarget] = useState<'launcher' | 'drawer' | null>(null);
+
   const scrollEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const launcherDragRef = useRef<DragState | null>(null);
+  const drawerDragRef = useRef<DragState | null>(null);
+  const launcherSuppressClickRef = useRef(false);
 
   const deptColor = getDepartmentColor(profile?.department || '');
   const tier = resolveDisplayTier(profile?.role, profile?.is_admin);
@@ -167,6 +246,140 @@ export function AIAssistant() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen]);
 
+  useEffect(() => {
+    const onResize = () => {
+      setIsDesktop(window.innerWidth >= 640);
+      setLauncherPos((prev) => {
+        if (!prev) return null;
+        const rect = launcherRef.current?.getBoundingClientRect();
+        return clampPosition(prev, rect?.width || 180, rect?.height || 58);
+      });
+      setDrawerPos((prev) => {
+        if (!prev) return null;
+        const rect = drawerRef.current?.getBoundingClientRect();
+        return clampPosition(prev, rect?.width || 440, rect?.height || 680);
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const handleLauncherPointerDown = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    launcherSuppressClickRef.current = false;
+    launcherDragRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startLeft: rect.left,
+      startTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleLauncherPointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = launcherDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startClientX;
+    const dy = e.clientY - drag.startClientY;
+    if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      setDraggingTarget('launcher');
+    }
+    const next = clampPosition(
+      { x: drag.startLeft + dx, y: drag.startTop + dy },
+      drag.width,
+      drag.height
+    );
+    setLauncherPos(next);
+  };
+
+  const finishLauncherDrag = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = launcherDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (drag.moved) {
+      const dx = e.clientX - drag.startClientX;
+      const dy = e.clientY - drag.startClientY;
+      const finalPos = clampPosition(
+        { x: drag.startLeft + dx, y: drag.startTop + dy },
+        drag.width,
+        drag.height
+      );
+      setLauncherPos(finalPos);
+      writeStoredPosition(LAUNCHER_POS_KEY, finalPos);
+      launcherSuppressClickRef.current = true;
+    }
+    launcherDragRef.current = null;
+    setDraggingTarget(null);
+  };
+
+  const handleDrawerHeaderPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isDesktop) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    const drawerEl = drawerRef.current;
+    if (!drawerEl) return;
+    const rect = drawerEl.getBoundingClientRect();
+    drawerDragRef.current = {
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startLeft: rect.left,
+      startTop: rect.top,
+      width: rect.width,
+      height: rect.height,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleDrawerHeaderPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = drawerDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    const dx = e.clientX - drag.startClientX;
+    const dy = e.clientY - drag.startClientY;
+    if (!drag.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      setDraggingTarget('drawer');
+    }
+    const next = clampPosition(
+      { x: drag.startLeft + dx, y: drag.startTop + dy },
+      drag.width,
+      drag.height
+    );
+    setDrawerPos(next);
+  };
+
+  const finishDrawerDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = drawerDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    if (drag.moved) {
+      const dx = e.clientX - drag.startClientX;
+      const dy = e.clientY - drag.startClientY;
+      const finalPos = clampPosition(
+        { x: drag.startLeft + dx, y: drag.startTop + dy },
+        drag.width,
+        drag.height
+      );
+      setDrawerPos(finalPos);
+      writeStoredPosition(DRAWER_POS_KEY, finalPos);
+    }
+    drawerDragRef.current = null;
+    setDraggingTarget(null);
+  };
+
   const handleSubmit = (textToSend?: string) => {
     const value = (textToSend ?? input).trim();
     if (!value || isBusy) return;
@@ -189,50 +402,78 @@ export function AIAssistant() {
       {/* Floating Launcher Button */}
       {!isOpen && (
         <button
+          ref={launcherRef}
           type="button"
-          onClick={() => setIsOpen(true)}
+          onPointerDown={handleLauncherPointerDown}
+          onPointerMove={handleLauncherPointerMove}
+          onPointerUp={finishLauncherDrag}
+          onPointerCancel={finishLauncherDrag}
+          onClick={() => {
+            if (launcherSuppressClickRef.current) {
+              launcherSuppressClickRef.current = false;
+              return;
+            }
+            setIsOpen(true);
+          }}
           aria-label="Open SASP AI Assistant"
-          className="fixed bottom-5 right-5 z-[70] group flex items-center gap-2.5 rounded-2xl px-4 py-3 bg-slate-950/90 backdrop-blur-xl text-white shadow-[0_12px_40px_rgba(0,0,0,0.6)] transition-all duration-300 hover:scale-[1.03] active:scale-[0.98]"
+          title="Click to open SASP AI • Drag to move"
+          className={`fixed z-[70] group flex items-center gap-2 rounded-2xl px-3.5 py-3 bg-slate-950/90 backdrop-blur-xl text-white shadow-[0_12px_40px_rgba(0,0,0,0.6)] touch-none select-none ${launcherPos ? '' : 'bottom-5 right-5'
+            } ${draggingTarget === 'launcher'
+              ? 'cursor-grabbing scale-[1.03]'
+              : 'cursor-grab transition-transform duration-200 hover:scale-[1.03] active:scale-[0.98]'
+            }`}
           style={{
+            ...(launcherPos ? { left: launcherPos.x, top: launcherPos.y } : undefined),
             border: `1px solid ${hexToRgba(deptColor, 0.5)}`,
             boxShadow: `0 0 25px ${hexToRgba(deptColor, 0.2)}, 0 12px 40px rgba(0,0,0,0.65)`,
           }}
         >
           <span
-            className="w-8 h-8 rounded-xl flex items-center justify-center transition-transform duration-300 group-hover:rotate-12"
+            className="w-8 h-8 rounded-xl flex items-center justify-center transition-transform duration-300 group-hover:rotate-12 shrink-0"
             style={{ backgroundColor: hexToRgba(deptColor, 0.18), color: deptColor }}
           >
             <Sparkles className="w-4 h-4" />
           </span>
-          <div className="text-left hidden sm:block pr-1">
-            <div className="text-xs font-black tracking-widest uppercase leading-tight">Portal AI</div>
+          <div className="text-left hidden sm:block pr-0.5">
+            <div className="text-xs font-black tracking-widest uppercase leading-tight">SASP AI</div>
             <div className="text-[10px] text-slate-400 font-medium">{meta.label}</div>
           </div>
+          <GripVertical className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300 transition-colors hidden sm:block shrink-0" />
         </button>
       )}
 
-      {/* Slide-Over Assistant Drawer */}
+      {/* Draggable Assistant Drawer */}
       {isOpen && (
         <div
+          ref={drawerRef}
           role="dialog"
-          aria-label="SASP RBAC AI Assistant"
-          className="fixed bottom-0 right-0 sm:bottom-4 sm:right-4 z-[80] w-full sm:w-[440px] h-[88vh] sm:h-[680px] sm:max-h-[calc(100vh-2rem)] flex flex-col bg-slate-950/95 backdrop-blur-2xl sm:rounded-3xl rounded-t-3xl overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.85)] animate-in fade-in slide-in-from-bottom-4 duration-200"
+          aria-label="SASP AI Assistant"
+          className={`fixed z-[80] w-full sm:w-[440px] h-[88vh] sm:h-[680px] sm:max-h-[calc(100vh-2rem)] flex flex-col bg-slate-950/95 backdrop-blur-2xl sm:rounded-3xl rounded-t-3xl overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.85)] ${isDesktop && drawerPos ? '' : 'bottom-0 right-0 sm:bottom-4 sm:right-4'
+            } ${draggingTarget === 'drawer' ? '' : 'animate-in fade-in slide-in-from-bottom-4 duration-200'}`}
           style={{
+            ...(isDesktop && drawerPos ? { left: drawerPos.x, top: drawerPos.y } : undefined),
             border: `1px solid ${hexToRgba(deptColor, 0.35)}`,
           }}
         >
-          {/* Header */}
+          {/* Header (Drag Handle) */}
           <div
-            className="px-5 py-4 border-b border-white/10 flex items-start justify-between gap-3 shrink-0"
+            onPointerDown={handleDrawerHeaderPointerDown}
+            onPointerMove={handleDrawerHeaderPointerMove}
+            onPointerUp={finishDrawerDrag}
+            onPointerCancel={finishDrawerDrag}
+            title={isDesktop ? 'Drag header to move SASP AI window' : undefined}
+            className={`px-5 py-4 border-b border-white/10 flex items-start justify-between gap-3 shrink-0 select-none ${isDesktop ? (draggingTarget === 'drawer' ? 'cursor-grabbing' : 'cursor-grab') : ''
+              } ${isDesktop ? 'touch-none' : ''}`}
             style={{
               background: `linear-gradient(135deg, ${hexToRgba(deptColor, 0.16)}, rgba(15,23,42,0.4))`,
             }}
           >
             <div className="min-w-0">
               <div className="flex items-center gap-2">
+                {isDesktop && <GripVertical className="w-3.5 h-3.5 text-slate-400 shrink-0 -ml-1" />}
                 <Sparkles className="w-4 h-4 shrink-0" style={{ color: deptColor }} />
                 <h2 className="text-sm font-black tracking-widest uppercase text-white truncate">
-                  SASP AI Assistant
+                  SASP AI
                 </h2>
               </div>
               <div className="flex items-center gap-2 mt-2 flex-wrap">
@@ -332,11 +573,10 @@ export function AIAssistant() {
                             return (
                               <span
                                 key={`${message.id}-t-${idx}`}
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-medium border ${
-                                  part.state === 'output-error'
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-medium border ${part.state === 'output-error'
                                     ? 'bg-rose-500/10 text-rose-300 border-rose-500/20'
                                     : 'bg-slate-900/80 text-slate-400 border-slate-800'
-                                }`}
+                                  }`}
                               >
                                 {!done && <Loader2 className="w-3 h-3 animate-spin" />}
                                 <span>{label}</span>
@@ -348,17 +588,16 @@ export function AIAssistant() {
 
                       {combinedText && (
                         <div
-                          className={`max-w-[92%] rounded-2xl px-4 py-3 ${
-                            isUser
+                          className={`max-w-[92%] rounded-2xl px-4 py-3 ${isUser
                               ? 'text-white text-[13px] leading-relaxed rounded-tr-sm border'
                               : 'bg-slate-900/75 border border-white/10 rounded-tl-sm'
-                          }`}
+                            }`}
                           style={
                             isUser
                               ? {
-                                  backgroundColor: hexToRgba(deptColor, 0.2),
-                                  borderColor: hexToRgba(deptColor, 0.4),
-                                }
+                                backgroundColor: hexToRgba(deptColor, 0.2),
+                                borderColor: hexToRgba(deptColor, 0.4),
+                              }
                               : undefined
                           }
                         >

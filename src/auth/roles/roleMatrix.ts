@@ -165,6 +165,23 @@ export function canManageFTO(rank: FTORank | null | undefined): boolean {
 }
 
 /**
+ * Strictly gates editing the FTO Roster (status changes, rank assignments, edits, deletes)
+ * to FTH, OVERWATCH, HR, High Command, and Admin only (NOT FTS/FTI/FTO/FTT).
+ * Mirrors `private.can_edit_fto_roster()` in SQL.
+ */
+export function canEditFTORoster(
+  user: Partial<Employee> | null | undefined,
+  resolvedRank: FTORank | null | undefined,
+): boolean {
+  if (!user) return false;
+  const role = (user.role || '').trim().toLowerCase();
+  if (isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr') {
+    return true;
+  }
+  return resolvedRank === 'OVERWATCH' || resolvedRank === 'FTH';
+}
+
+/**
  * Strictly gates the FTO Logs page to OVERWATCH, FTH, and Admin only (NOT FTS/FTI/FTO/FTT).
  * Mirrors `private.can_view_fto_logs()` in SQL.
  */

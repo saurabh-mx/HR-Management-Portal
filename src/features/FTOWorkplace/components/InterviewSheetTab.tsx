@@ -86,6 +86,26 @@ function toLocalDateTimeInput(iso?: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function stripBadgeSuffix(name?: string | null): string {
+  return (name || '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim()
+    .toLowerCase();
+}
+
+function isRegisteringFTO(
+  row: Pick<FTOInterviewRecord, 'interviewer_id' | 'interviewer_name'>,
+  currentUserId: string | null,
+  currentUserName: string,
+): boolean {
+  if (currentUserId && row.interviewer_id) {
+    return row.interviewer_id === currentUserId;
+  }
+  const creatorName = stripBadgeSuffix(row.interviewer_name);
+  const myName = stripBadgeSuffix(currentUserName);
+  return Boolean(!row.interviewer_id && creatorName && myName && creatorName === myName);
+}
+
 interface InterviewFormDialogProps {
   editing: FTOInterviewRecord | null;
   allInterviews: FTOInterviewRecord[];
@@ -1226,6 +1246,11 @@ function AddMyScoreDialog({
     e.preventDefault();
     setError(null);
 
+    if (isRegisteringFTO(interview, currentUserId, currentUserName)) {
+      setError('You registered this candidate — other FTOs add their own scores via Add Score.');
+      return;
+    }
+
     const missing = criteria
       .filter((c) => typeof ratings[c.key] !== 'number' || !Number.isFinite(ratings[c.key]))
       .map((c) => `${c.label} (/5)`);
@@ -1865,17 +1890,20 @@ export function InterviewSheetTab({
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
-                          {canLog && dbReady && (row.outcome !== 'Blacklisted' || canManage) && (
-                            <button
-                              type="button"
-                              onClick={() => setScoreTarget(row)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/45 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold whitespace-nowrap"
-                              title="Add or update your own individual FTO score & remark"
-                            >
-                              <UserPlus className="w-3 h-3" />
-                              {hasCurrentUserScored(row) ? 'My Score' : 'Add Score'}
-                            </button>
-                          )}
+                          {canLog &&
+                            dbReady &&
+                            (row.outcome !== 'Blacklisted' || canManage) &&
+                            !isRegisteringFTO(row, currentUserId, currentUserName) && (
+                              <button
+                                type="button"
+                                onClick={() => setScoreTarget(row)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600/25 hover:bg-indigo-600/45 text-indigo-200 border border-indigo-400/35 text-[11px] font-bold whitespace-nowrap"
+                                title="Add or update your own individual FTO score & remark"
+                              >
+                                <UserPlus className="w-3 h-3" />
+                                {hasCurrentUserScored(row) ? 'My Score' : 'Add Score'}
+                              </button>
+                            )}
                           <button
                             type="button"
                             onClick={() => setHistoryTarget(row)}
@@ -2032,14 +2060,23 @@ export function InterviewSheetTab({
                             {attempt.outcome}
                           </span>
                           {canLog && dbReady && (attempt.outcome !== 'Blacklisted' || canManage) && (
-                            <button
-                              type="button"
-                              onClick={() => setScoreTarget(attempt)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-indigo-400/40 bg-indigo-500/20 hover:bg-indigo-500/35 text-[11px] font-bold text-indigo-200"
-                            >
-                              <UserPlus className="w-3 h-3" />
-                              {hasCurrentUserScored(attempt) ? 'Update My Score' : 'Add My Score'}
-                            </button>
+                            isRegisteringFTO(attempt, currentUserId, currentUserName) ? (
+                              <span
+                                className="inline-flex items-center px-2 py-0.5 rounded border border-white/10 bg-slate-800/80 text-[10px] font-semibold text-slate-400"
+                                title="You registered this candidate — only other FTOs can use Add Score"
+                              >
+                                Registered by you
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setScoreTarget(attempt)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-indigo-400/40 bg-indigo-500/20 hover:bg-indigo-500/35 text-[11px] font-bold text-indigo-200"
+                              >
+                                <UserPlus className="w-3 h-3" />
+                                {hasCurrentUserScored(attempt) ? 'Update My Score' : 'Add My Score'}
+                              </button>
+                            )
                           )}
                           <button
                             type="button"

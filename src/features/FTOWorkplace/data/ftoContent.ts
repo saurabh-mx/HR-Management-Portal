@@ -58,7 +58,7 @@ export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
     interviewRole: 'Reviews failed/deferred cases, blacklists repeat offenders, and audits interview notes.',
     trainingRole: 'Reviews Ready-for-Eval cadets, signs off Solo Clearance, and manages training quality.',
     permissions: [
-      'Assign & update FTO ranks and mentors',
+      'View-only on FTO Roster (status/rank edits require FTH+)',
       'Manage custom interview questions & training guides',
       'Approve Solo Clearance & finalize interview decisions',
       'Delete outdated or duplicate records',

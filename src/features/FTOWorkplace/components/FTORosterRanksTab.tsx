@@ -38,7 +38,7 @@ interface FTORosterRanksTabProps {
   shadowNotes: FTOShadowNoteRecord[];
   currentUserId: string | null;
   currentUserName: string;
-  canManage: boolean;
+  canEditRoster: boolean;
   dbReady: boolean;
   onRankSaved: (row: FTORankRecord) => void;
 }
@@ -374,7 +374,7 @@ export function FTORosterRanksTab({
   shadowNotes,
   currentUserId,
   currentUserName,
-  canManage,
+  canEditRoster,
   dbReady,
   onRankSaved,
 }: FTORosterRanksTabProps) {
@@ -513,7 +513,7 @@ export function FTORosterRanksTab({
   const rankMap = useMemo(() => new Map(rankRecords.map((r) => [r.employee_id, r])), [rankRecords]);
 
   const handleQuickStatusChange = async (entry: RosterEntry, nextStatus: FTOStatus) => {
-    if (!canManage || !dbReady) return;
+    if (!canEditRoster || !dbReady) return;
     setStatusError(null);
     setUpdatingId(entry.employee.id);
     try {
@@ -566,7 +566,7 @@ export function FTORosterRanksTab({
       <div className="rounded-2xl bg-indigo-950/50 backdrop-blur-xl border border-indigo-400/30 px-4 py-3 flex items-center gap-3 text-xs text-indigo-100 shadow-lg">
         <ShieldCheck className="w-5 h-5 text-indigo-300 shrink-0" />
         <p>
-          <strong>FTO Roster Only:</strong> Status changes (<strong>Active / Inactive / LOA / Removed</strong>) apply strictly to this FTO Roster and <strong>never affect</strong> the main Personnel Directory.
+          <strong>FTO Roster Only:</strong> Status changes (<strong>Active / Inactive / LOA / Removed</strong>) apply strictly to this FTO Roster and <strong>never affect</strong> the main Personnel Directory. Only <strong>FTH, OVERWATCH, HR, High Command, and Admin</strong> can edit roster entries or statuses.
         </p>
       </div>
 
@@ -656,7 +656,7 @@ export function FTORosterRanksTab({
                 {showUnassigned ? 'Showing Unassigned FTD' : 'Show Unassigned FTD'}
               </button>
             )}
-            {canManage && (
+            {canEditRoster && (
               <button
                 type="button"
                 disabled={!dbReady}
@@ -752,7 +752,7 @@ export function FTORosterRanksTab({
                         <th className="px-4 py-2.5 font-bold">Discord Tag</th>
                         <th className="px-4 py-2.5 font-bold text-center">Interviews</th>
                         <th className="px-4 py-2.5 font-bold text-center">Sessions</th>
-                        {canManage && <th className="px-4 py-2.5 font-bold text-right">Edit</th>}
+                        {canEditRoster && <th className="px-4 py-2.5 font-bold text-right">Edit</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/5">
@@ -781,7 +781,7 @@ export function FTORosterRanksTab({
                             className="px-4 py-2.5 whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            {canManage && dbReady ? (
+                            {canEditRoster && dbReady ? (
                               <select
                                 disabled={updatingId === entry.employee.id}
                                 value={entry.status}
@@ -814,7 +814,7 @@ export function FTORosterRanksTab({
                           <td className="px-4 py-2.5 text-xs font-bold text-center text-emerald-300">
                             {entry.sessionsCount}
                           </td>
-                          {canManage && (
+                          {canEditRoster && (
                             <td
                               className="px-4 py-2.5 text-right"
                               onClick={(e) => e.stopPropagation()}
@@ -862,7 +862,7 @@ export function FTORosterRanksTab({
         />
       )}
 
-      {editingTarget.open && (
+      {editingTarget.open && canEditRoster && (
         <AssignRankDialog
           key={editingTarget.employee ? editingTarget.employee.id : 'new-rank'}
           employee={editingTarget.employee}

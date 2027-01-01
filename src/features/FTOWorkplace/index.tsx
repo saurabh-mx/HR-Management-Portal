@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/auth/hooks/useAuth';
 import {
+  canEditFTORoster,
   canLogFTORecords,
   canManageFTO,
   canViewFTOLogs,
@@ -89,6 +90,7 @@ export default function FTOWorkplace() {
   const hasAccess = effectiveRank !== null;
   const canLog = canLogFTORecords(effectiveRank);
   const canManage = canManageFTO(effectiveRank);
+  const canEditRoster = canEditFTORoster(profile, effectiveRank);
   const canSeeLogs = canViewFTOLogs(profile, effectiveRank);
   const dbReady = missingTables.length === 0;
 
@@ -464,7 +466,7 @@ export default function FTOWorkplace() {
               shadowNotes={shadowNotes}
               currentUserId={profile?.id || null}
               currentUserName={currentUserName}
-              canManage={canManage}
+              canEditRoster={canEditRoster}
               dbReady={dbReady}
               onRankSaved={(saved) =>
                 setRankRecords((prev) => {
