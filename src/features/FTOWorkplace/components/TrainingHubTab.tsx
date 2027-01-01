@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -442,6 +442,24 @@ export function TrainingHubTab({
   const [subView, setSubView] = useState<'guide' | 'trainees'>('guide');
   const [activePhase, setActivePhase] = useState<number>(0);
   const [addTipOpen, setAddTipOpen] = useState(false);
+  const phaseStripRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (subView !== 'guide') return;
+    const el = phaseStripRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      const multiplier = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientWidth : 1;
+      el.scrollLeft += e.deltaY * multiplier;
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => el.removeEventListener('wheel', handleWheel);
+  }, [subView]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'All' | TraineeStatus>('All');
@@ -652,7 +670,10 @@ export function TrainingHubTab({
       {subView === 'guide' && (
         <div className="space-y-5">
           {/* Phase Selector */}
-          <div className="flex overflow-x-auto gap-2 pb-2 scrollbar-thin">
+          <div
+            ref={phaseStripRef}
+            className="flex overflow-x-auto gap-2 pb-2 scrollbar-thin"
+          >
             {TRAINING_PHASES.map((p) => {
               const active = p.phase === activePhase;
               return (
