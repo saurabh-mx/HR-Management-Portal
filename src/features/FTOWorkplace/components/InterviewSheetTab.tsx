@@ -2,8 +2,11 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  Check,
+  Copy,
   Download,
   Edit2,
+  ExternalLink,
   History,
   MapPin,
   Plus,
@@ -29,15 +32,21 @@ import {
 import {
   APPLICATION_TYPES,
   INTERVIEW_OUTCOMES,
+  SCORECARD_CRITERIA,
   type ApplicationType,
   type FTOInterviewRecord,
   type FTOShadowNoteRecord,
   type InterviewOutcome,
+  type InterviewScorecard,
+  type ScorecardCriterionKey,
 } from '../types';
 import {
   buildInterviewsCsv,
   computeAttemptMap,
+  computeScorecardSummary,
+  formatScorecardText,
   getCandidateHistory,
+  sanitizeHttpUrl,
 } from '../utils/candidates';
 import { ShadowNotesPanel } from './ShadowNotesPanel';
 
@@ -88,25 +97,86 @@ function InterviewFormDialog({
   const existingLoc = editing?.location || INTERVIEW_LOCATIONS[0];
   const isPresetLoc = (INTERVIEW_LOCATIONS as readonly string[]).includes(existingLoc);
 
+  const existingScorecard = editing?.scorecard || {};
   const [candidateName, setCandidateName] = useState(editing?.candidate_name || '');
+  const [phoneNumber, setPhoneNumber] = useState(editing?.phone_number || '');
   const [citizenId, setCitizenId] = useState(editing?.citizen_id || '');
   const [discordTag, setDiscordTag] = useState(editing?.discord_tag || '');
-  const [phoneNumber, setPhoneNumber] = useState(editing?.phone_number || '');
+  const [cv, setCv] = useState(existingScorecard.cv || '');
+  const [ratings, setRatings] = useState<Partial<Record<ScorecardCriterionKey, number | null>>>({
+    sop: existingScorecard.sop ?? null,
+    ten_codes: existingScorecard.ten_codes ?? null,
+    situation_handling: existingScorecard.situation_handling ?? null,
+    penal_codes: existingScorecard.penal_codes ?? null,
+    case_laws: existingScorecard.case_laws ?? null,
+    amendments: existingScorecard.amendments ?? null,
+    basic_knowledge: existingScorecard.basic_knowledge ?? null,
+  });
+  const [officerPresent, setOfficerPresent] = useState(
+    editing?.co_interviewers || editing?.interviewer_name || currentUserName,
+  );
+  const [reviewAllOver, setReviewAllOver] = useState(editing?.notes || '');
+  const [pov, setPov] = useState(existingScorecard.pov || '');
+  const [timestamp, setTimestamp] = useState(existingScorecard.timestamp || '');
+
   const [applicationType, setApplicationType] = useState<ApplicationType>(
     editing?.application_type || 'Cadet Intake',
   );
   const [interviewDate, setInterviewDate] = useState(toLocalDateTimeInput(editing?.interview_date));
   const [locationChoice, setLocationChoice] = useState(isPresetLoc ? existingLoc : 'Other');
   const [customLocation, setCustomLocation] = useState(isPresetLoc ? '' : existingLoc);
-  const [coInterviewers, setCoInterviewers] = useState(editing?.co_interviewers || '');
   const [outcome, setOutcome] = useState<InterviewOutcome>(editing?.outcome || 'Pending');
-  const [score, setScore] = useState(editing?.score !== null && editing?.score !== undefined ? String(editing.score) : '');
   const [reapplyDate, setReapplyDate] = useState(editing?.reapply_eligible_date || '');
-  const [strengths, setStrengths] = useState(editing?.strengths || '');
-  const [weaknesses, setWeaknesses] = useState(editing?.weaknesses || '');
-  const [notes, setNotes] = useState(editing?.notes || '');
+  const [copiedForm, setCopiedForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const scorecardDraft: InterviewScorecard = useMemo(
+    () => ({
+      cv: cv.trim() || null,
+      sop: ratings.sop ?? null,
+      ten_codes: ratings.ten_codes ?? null,
+      situation_handling: ratings.situation_handling ?? null,
+      penal_codes: ratings.penal_codes ?? null,
+      case_laws: ratings.case_laws ?? null,
+      amendments: ratings.amendments ?? null,
+      basic_knowledge: ratings.basic_knowledge ?? null,
+      pov: pov.trim() || null,
+      timestamp: timestamp.trim() || null,
+    }),
+    [cv, ratings, pov, timestamp],
+  );
+
+  const scorecardSummary = useMemo(
+    () => computeScorecardSummary(scorecardDraft),
+    [scorecardDraft],
+  );
+
+  const setCriterionScore = (key: ScorecardCriterionKey, value: number | null) => {
+    setRatings((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleCopyDraftScorecard = async () => {
+    const text = formatScorecardText({
+      name: candidateName.trim(),
+      phone: phoneNumber.trim(),
+      cid: citizenId.trim(),
+      discord: discordTag.trim(),
+      cv: cv.trim(),
+      scorecard: scorecardDraft,
+      officerPresent: officerPresent.trim(),
+      reviewAllOver: reviewAllOver.trim(),
+      pov: pov.trim(),
+      timestamp: timestamp.trim(),
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedForm(true);
+      window.setTimeout(() => setCopiedForm(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted browser contexts
+    }
+  };
 
   const priorAttempts = useMemo(() => {
     return getCandidateHistory(
@@ -141,14 +211,10 @@ function InterviewFormDialog({
       setError('Please enter a valid date and time.');
       return;
     }
-    let parsedScore: number | null = null;
-    if (score.trim() !== '') {
-      const n = Number(score);
-      if (!Number.isFinite(n) || n < 0 || n > 100) {
-        setError('Score must be between 0 and 100.');
-        return;
-      }
-      parsedScore = Math.round(n);
+    const rawPov = pov.trim();
+    if (rawPov && !sanitizeHttpUrl(rawPov)) {
+      setError('POV must be a valid http:// or https:// link (or leave it blank).');
+      return;
     }
 
     const payload = {
@@ -159,13 +225,15 @@ function InterviewFormDialog({
       application_type: applicationType,
       interview_date: parsedDate.toISOString(),
       location: resolvedLocation,
-      co_interviewers: coInterviewers.trim() || null,
+      co_interviewers: officerPresent.trim() || null,
       outcome,
-      score: parsedScore,
+      score: scorecardSummary.percent,
       reapply_eligible_date: reapplyDate || null,
-      strengths: strengths.trim() || null,
-      weaknesses: weaknesses.trim() || null,
-      notes: notes.trim() || null,
+      notes: reviewAllOver.trim() || null,
+      scorecard: {
+        ...scorecardDraft,
+        pov: rawPov ? sanitizeHttpUrl(rawPov) : null,
+      },
     };
 
     setSaving(true);
@@ -188,14 +256,18 @@ function InterviewFormDialog({
           .single();
 
         if (updError) {
-          setError(updError.message);
+          const hint =
+            updError.code === 'PGRST204' && updError.message.includes('scorecard')
+              ? ' Re-run supabase/fto_workplace.sql in Supabase SQL Editor to add the scorecard column.'
+              : '';
+          setError(`${updError.message}${hint}`);
           return;
         }
         if (data) {
           logAuditAction(
             'FTO_INTERVIEW_UPDATED',
             cleanName,
-            `Updated interview (${outcome}) at ${resolvedLocation}`,
+            `Updated scorecard (${outcome}${scorecardSummary.ratedCount > 0 ? `, ${scorecardSummary.total}/${scorecardSummary.max}` : ''}) at ${resolvedLocation}`,
             currentUserName,
           );
           onSaved(data as FTOInterviewRecord, 'edit');
@@ -215,14 +287,18 @@ function InterviewFormDialog({
           .single();
 
         if (insError) {
-          setError(insError.message);
+          const hint =
+            insError.code === 'PGRST204' && insError.message.includes('scorecard')
+              ? ' Re-run supabase/fto_workplace.sql in Supabase SQL Editor to add the scorecard column.'
+              : '';
+          setError(`${insError.message}${hint}`);
           return;
         }
         if (data) {
           logAuditAction(
             'FTO_INTERVIEW_CREATED',
             cleanName,
-            `Logged interview #${priorAttempts.length + 1} (${outcome}) at ${resolvedLocation}`,
+            `Logged scorecard #${priorAttempts.length + 1} (${outcome}${scorecardSummary.ratedCount > 0 ? `, ${scorecardSummary.total}/${scorecardSummary.max}` : ''}) at ${resolvedLocation}`,
             currentUserName,
           );
           onSaved(data as FTOInterviewRecord, 'create');
@@ -295,60 +371,212 @@ function InterviewFormDialog({
             </div>
           )}
 
+          {/* Candidate Details matching Scorecard */}
+          <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+              Candidate Details
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Name - *
+                </label>
+                <input
+                  required
+                  type="text"
+                  value={candidateName}
+                  onChange={(e) => setCandidateName(e.target.value)}
+                  placeholder="Full IC name"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Ph No -
+                </label>
+                <input
+                  type="text"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="Phone number"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  CID -
+                </label>
+                <input
+                  type="text"
+                  value={citizenId}
+                  onChange={(e) => setCitizenId(e.target.value)}
+                  placeholder="e.g. ABC12345"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Discord ID:
+                </label>
+                <input
+                  type="text"
+                  value={discordTag}
+                  onChange={(e) => setDiscordTag(e.target.value)}
+                  placeholder="username / Discord ID"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  CV: <span className="text-slate-500 font-normal normal-case">(link or summary)</span>
+                </label>
+                <input
+                  type="text"
+                  value={cv}
+                  onChange={(e) => setCv(e.target.value)}
+                  placeholder="https://docs.google.com/... or CV status/notes"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Scorecard Ratings (Out of 5) */}
+          <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
+                Interview Scorecard — Out of 5
+              </h4>
+              <span className="px-2.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-xs font-extrabold text-indigo-200">
+                Total: {scorecardSummary.total}/{scorecardSummary.max}
+                {scorecardSummary.percent !== null ? ` (${scorecardSummary.percent}%)` : ''}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              {SCORECARD_CRITERIA.map((criterion) => {
+                const value = ratings[criterion.key];
+                return (
+                  <div
+                    key={criterion.key}
+                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-slate-950/90 border border-white/10 px-3 py-2"
+                  >
+                    <span className="text-xs font-bold text-slate-200">{criterion.label} :</span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {[1, 2, 3, 4, 5].map((n) => {
+                        const active = value === n;
+                        return (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setCriterionScore(criterion.key, active ? null : n)}
+                            className={`w-8 h-8 rounded-lg text-xs font-extrabold border transition-all ${
+                              active
+                                ? n >= 4
+                                  ? 'bg-emerald-600 text-white border-emerald-400'
+                                  : n === 3
+                                    ? 'bg-amber-600 text-white border-amber-400'
+                                    : 'bg-rose-600 text-white border-rose-400'
+                                : 'bg-slate-900 text-slate-400 border-white/10 hover:text-white hover:bg-slate-800'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        );
+                      })}
+                      <input
+                        type="number"
+                        min={0}
+                        max={5}
+                        step={0.5}
+                        value={value === null || value === undefined ? '' : value}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            setCriterionScore(criterion.key, null);
+                            return;
+                          }
+                          const parsed = Number(raw);
+                          if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 5) {
+                            setCriterionScore(criterion.key, parsed);
+                          }
+                        }}
+                        placeholder="/5"
+                        className="w-14 h-8 rounded-lg border border-white/15 bg-slate-900 px-2 text-center text-xs text-white focus:outline-none focus:border-indigo-400"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Review & POV */}
+          <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
+            <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
+              Officer Review & POV
+            </h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Officer Present :
+                </label>
+                <input
+                  type="text"
+                  value={officerPresent}
+                  onChange={(e) => setOfficerPresent(e.target.value)}
+                  placeholder="e.g. Alex Hawk (LT-705), John Doe (FTO), Jane Smith (FTT)"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Review All Over :
+                </label>
+                <textarea
+                  rows={3}
+                  value={reviewAllOver}
+                  onChange={(e) => setReviewAllOver(e.target.value)}
+                  placeholder="Overall performance, strengths, weaknesses, and final feedback..."
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  POV: <span className="text-slate-500 font-normal normal-case">(optional https:// link)</span>
+                </label>
+                <input
+                  type="url"
+                  value={pov}
+                  onChange={(e) => setPov(e.target.value)}
+                  placeholder="https://youtu.be/... or medal link"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Timestamp:
+                </label>
+                <input
+                  type="text"
+                  value={timestamp}
+                  onChange={(e) => setTimestamp(e.target.value)}
+                  placeholder="e.g. 14:20 - 38:10 or Jan 1, 8:30 PM"
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Scheduling & Decision */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Candidate Name *
-              </label>
-              <input
-                required
-                type="text"
-                value={candidateName}
-                onChange={(e) => setCandidateName(e.target.value)}
-                placeholder="Full IC name"
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Citizen ID
-              </label>
-              <input
-                type="text"
-                value={citizenId}
-                onChange={(e) => setCitizenId(e.target.value)}
-                placeholder="e.g. ABC12345"
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Discord Tag
-              </label>
-              <input
-                type="text"
-                value={discordTag}
-                onChange={(e) => setDiscordTag(e.target.value)}
-                placeholder="username"
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Phone Number
-              </label>
-              <input
-                type="text"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-                placeholder="Optional"
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
             <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 When (Date & Time) *
@@ -429,24 +657,9 @@ function InterviewFormDialog({
               </select>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-1 sm:col-span-2">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Score (0–100)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={100}
-                value={score}
-                onChange={(e) => setScore(e.target.value)}
-                placeholder="85+ Strong Pass, 70+ Pass"
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Re-apply Eligible Date
+                Re-apply Eligible Date (if Failed / Deferred)
               </label>
               <input
                 type="date"
@@ -455,61 +668,17 @@ function InterviewFormDialog({
                 className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-400"
               />
             </div>
-
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Co-Interviewers / FTT Shadows
-              </label>
-              <input
-                type="text"
-                value={coInterviewers}
-                onChange={(e) => setCoInterviewers(e.target.value)}
-                placeholder="e.g. John Doe (FTS), Jane Smith (FTT shadow)"
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Strengths
-              </label>
-              <textarea
-                rows={2}
-                value={strengths}
-                onChange={(e) => setStrengths(e.target.value)}
-                placeholder="Calm comms, honest, strong RP..."
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Weaknesses / Red Flags
-              </label>
-              <textarea
-                rows={2}
-                value={weaknesses}
-                onChange={(e) => setWeaknesses(e.target.value)}
-                placeholder="Weak on Miranda, rushed force..."
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
-
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Detailed Notes / Questions Summary
-              </label>
-              <textarea
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Key answers given, inconsistencies with prior attempts, feedback shared..."
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-              />
-            </div>
           </div>
 
-          <DialogFooter className="gap-2 pt-2">
+          <DialogFooter className="gap-2 pt-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleCopyDraftScorecard}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold text-cyan-200 bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 mr-auto"
+            >
+              {copiedForm ? <Check className="w-4 h-4 text-emerald-300" /> : <Copy className="w-4 h-4" />}
+              {copiedForm ? 'Copied Scorecard' : 'Copy Scorecard'}
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -522,7 +691,7 @@ function InterviewFormDialog({
               disabled={saving}
               className="px-5 py-2 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 border border-indigo-400/40"
             >
-              {saving ? 'Saving...' : editing ? 'Save Changes' : 'Log Interview'}
+              {saving ? 'Saving...' : editing ? 'Save Scorecard' : 'Log Scorecard'}
             </button>
           </DialogFooter>
         </form>
@@ -557,6 +726,7 @@ export function InterviewSheetTab({
     editing: null,
   });
   const [historyTarget, setHistoryTarget] = useState<FTOInterviewRecord | null>(null);
+  const [copiedAttemptId, setCopiedAttemptId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FTOInterviewRecord | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -887,7 +1057,18 @@ export function InterviewSheetTab({
                         </span>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-xs font-bold text-slate-200">
-                        {row.score !== null && row.score !== undefined ? `${row.score}/100` : '—'}
+                        {(() => {
+                          const sc = computeScorecardSummary(row.scorecard);
+                          if (sc.ratedCount > 0) {
+                            return (
+                              <span>
+                                {sc.total}/{sc.max}{' '}
+                                <span className="text-[10px] text-slate-400">({sc.percent}%)</span>
+                              </span>
+                            );
+                          }
+                          return row.score !== null && row.score !== undefined ? `${row.score}/100` : '—';
+                        })()}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1.5">
@@ -985,72 +1166,188 @@ export function InterviewSheetTab({
               </DialogHeader>
 
               <div className="space-y-3 mt-2">
-                {historyList.map((attempt, idx) => (
-                  <div
-                    key={attempt.id}
-                    className={`rounded-xl border p-4 space-y-2 ${
-                      attempt.id === historyTarget.id
-                        ? 'bg-indigo-950/30 border-indigo-400/40'
-                        : 'bg-slate-900/70 border-white/10'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-extrabold text-white">Attempt #{idx + 1}</span>
-                        <span className="text-xs text-slate-300">
-                          {new Date(attempt.interview_date).toLocaleString()}
-                        </span>
-                        <span className="text-xs text-indigo-300 font-semibold">@ {attempt.location}</span>
+                {historyList.map((attempt, idx) => {
+                  const sc = attempt.scorecard || {};
+                  const scSummary = computeScorecardSummary(sc);
+                  const cvUrl = sanitizeHttpUrl(sc.cv);
+                  const povUrl = sanitizeHttpUrl(sc.pov);
+                  return (
+                    <div
+                      key={attempt.id}
+                      className={`rounded-xl border p-4 space-y-3 ${
+                        attempt.id === historyTarget.id
+                          ? 'bg-indigo-950/30 border-indigo-400/40'
+                          : 'bg-slate-900/70 border-white/10'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-extrabold text-white">Attempt #{idx + 1}</span>
+                          <span className="text-xs text-slate-300">
+                            {new Date(attempt.interview_date).toLocaleString()}
+                          </span>
+                          <span className="text-xs text-indigo-300 font-semibold">@ {attempt.location}</span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {scSummary.ratedCount > 0 ? (
+                            <span className="text-xs font-bold text-cyan-200">
+                              {scSummary.total}/{scSummary.max} ({scSummary.percent}%)
+                            </span>
+                          ) : (
+                            attempt.score !== null &&
+                            attempt.score !== undefined && (
+                              <span className="text-xs font-bold text-slate-200">{attempt.score}/100</span>
+                            )
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[11px] font-bold ${INTERVIEW_OUTCOME_STYLES[attempt.outcome]}`}
+                          >
+                            {attempt.outcome}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const formatted = formatScorecardText({
+                                name: attempt.candidate_name,
+                                phone: attempt.phone_number || '',
+                                cid: attempt.citizen_id || '',
+                                discord: attempt.discord_tag || '',
+                                cv: sc.cv || '',
+                                scorecard: sc,
+                                officerPresent: attempt.co_interviewers || attempt.interviewer_name,
+                                reviewAllOver: attempt.notes || '',
+                                pov: sc.pov || '',
+                                timestamp: sc.timestamp || '',
+                              });
+                              try {
+                                await navigator.clipboard.writeText(formatted);
+                                setCopiedAttemptId(attempt.id);
+                                window.setTimeout(() => {
+                                  setCopiedAttemptId((prev) => (prev === attempt.id ? null : prev));
+                                }, 1800);
+                              } catch {
+                                // Ignore clipboard errors
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-cyan-500/30 bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] font-semibold text-cyan-200"
+                          >
+                            {copiedAttemptId === attempt.id ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-300" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                Copy Card
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        {attempt.score !== null && attempt.score !== undefined && (
-                          <span className="text-xs font-bold text-slate-200">{attempt.score}/100</span>
+
+                      {/* Candidate Snapshot */}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-slate-300">
+                        <div>
+                          <span className="text-slate-500">Ph No:</span> {attempt.phone_number || '—'}
+                        </div>
+                        <div>
+                          <span className="text-slate-500">CID:</span> {attempt.citizen_id || '—'}
+                        </div>
+                        <div>
+                          <span className="text-slate-500">Discord:</span> {attempt.discord_tag || '—'}
+                        </div>
+                        <div className="col-span-2 sm:col-span-3">
+                          <span className="text-slate-500">CV:</span>{' '}
+                          {cvUrl ? (
+                            <a
+                              href={cvUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                            >
+                              {cvUrl}
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          ) : (
+                            <span>{sc.cv || '—'}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Out of 5 Breakdown */}
+                      {scSummary.ratedCount > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {SCORECARD_CRITERIA.map((c) => {
+                            const v = sc[c.key];
+                            return (
+                              <div
+                                key={c.key}
+                                className="rounded-lg bg-slate-950/90 border border-white/10 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                              >
+                                <span className="text-slate-400 truncate">{c.label}</span>
+                                <span
+                                  className={`font-extrabold shrink-0 ${
+                                    typeof v === 'number'
+                                      ? v >= 4
+                                        ? 'text-emerald-300'
+                                        : v >= 3
+                                          ? 'text-amber-300'
+                                          : 'text-rose-300'
+                                      : 'text-slate-500'
+                                  }`}
+                                >
+                                  {typeof v === 'number' ? `${v}/5` : '—'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="text-xs text-slate-300 space-y-1">
+                        <p>
+                          <strong className="text-slate-400">Officer Present:</strong>{' '}
+                          {attempt.co_interviewers || attempt.interviewer_name}
+                          {attempt.interviewer_fto_rank ? ` (${attempt.interviewer_fto_rank})` : ''}
+                        </p>
+                        {attempt.notes && (
+                          <p className="leading-relaxed whitespace-pre-wrap">
+                            <strong className="text-slate-400">Review All Over:</strong> {attempt.notes}
+                          </p>
                         )}
-                        <span
-                          className={`px-2 py-0.5 rounded border text-[11px] font-bold ${INTERVIEW_OUTCOME_STYLES[attempt.outcome]}`}
-                        >
-                          {attempt.outcome}
-                        </span>
+                        {(sc.pov || sc.timestamp) && (
+                          <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px]">
+                            <div>
+                              <strong className="text-slate-400">POV:</strong>{' '}
+                              {povUrl ? (
+                                <a
+                                  href={povUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                                >
+                                  Open POV
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              ) : (
+                                <span>{sc.pov || '—'}</span>
+                              )}
+                            </div>
+                            <div>
+                              <strong className="text-slate-400">Timestamp:</strong> {sc.timestamp || '—'}
+                            </div>
+                          </div>
+                        )}
+                        {attempt.reapply_eligible_date && (
+                          <p className="text-amber-300">
+                            Re-apply eligible: <strong>{attempt.reapply_eligible_date}</strong>
+                          </p>
+                        )}
                       </div>
                     </div>
-
-                    <p className="text-xs text-slate-400">
-                      Type: <span className="text-slate-200">{attempt.application_type}</span> · Interviewer:{' '}
-                      <span className="text-slate-200">{attempt.interviewer_name}</span>
-                      {attempt.interviewer_fto_rank ? ` (${attempt.interviewer_fto_rank})` : ''}
-                      {attempt.co_interviewers ? ` · Co/Shadow: ${attempt.co_interviewers}` : ''}
-                    </p>
-
-                    {attempt.reapply_eligible_date && (
-                      <p className="text-xs text-amber-300">
-                        Re-apply eligible: <strong>{attempt.reapply_eligible_date}</strong>
-                      </p>
-                    )}
-
-                    {(attempt.strengths || attempt.weaknesses) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                        {attempt.strengths && (
-                          <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-2">
-                            <span className="font-bold text-emerald-300">Strengths:</span>{' '}
-                            <span className="text-slate-200">{attempt.strengths}</span>
-                          </div>
-                        )}
-                        {attempt.weaknesses && (
-                          <div className="rounded-lg bg-rose-500/10 border border-rose-500/20 p-2">
-                            <span className="font-bold text-rose-300">Weaknesses:</span>{' '}
-                            <span className="text-slate-200">{attempt.weaknesses}</span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {attempt.notes && (
-                      <p className="text-xs text-slate-200 leading-relaxed whitespace-pre-wrap">
-                        {attempt.notes}
-                      </p>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <ShadowNotesPanel

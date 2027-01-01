@@ -1,4 +1,4 @@
-import type { FTOInterviewRecord } from '../types';
+import { SCORECARD_CRITERIA, type FTOInterviewRecord, type InterviewScorecard } from '../types';
 
 export function normalizeLookupKey(value?: string | null): string {
   return (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -132,6 +132,91 @@ function escapeCsvCell(raw: unknown): string {
   return `"${str.replace(/"/g, '""')}"`;
 }
 
+export function sanitizeHttpUrl(raw?: string | null): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export const SCORECARD_MAX_TOTAL = SCORECARD_CRITERIA.length * 5; // 35
+
+export function computeScorecardSummary(scorecard?: InterviewScorecard | null): {
+  total: number;
+  max: number;
+  ratedCount: number;
+  percent: number | null;
+} {
+  if (!scorecard) {
+    return { total: 0, max: SCORECARD_MAX_TOTAL, ratedCount: 0, percent: null };
+  }
+  let total = 0;
+  let ratedCount = 0;
+  for (const item of SCORECARD_CRITERIA) {
+    const value = scorecard[item.key];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      total += value;
+      ratedCount++;
+    }
+  }
+  const roundedTotal = Math.round(total * 10) / 10;
+  return {
+    total: roundedTotal,
+    max: SCORECARD_MAX_TOTAL,
+    ratedCount,
+    percent: ratedCount > 0 ? Math.round((roundedTotal / SCORECARD_MAX_TOTAL) * 100) : null,
+  };
+}
+
+export function formatScorecardText(fields: {
+  name: string;
+  phone: string;
+  cid: string;
+  discord: string;
+  cv: string;
+  scorecard: InterviewScorecard;
+  officerPresent: string;
+  reviewAllOver: string;
+  pov: string;
+  timestamp: string;
+}): string {
+  const fmt = (val?: number | null) =>
+    typeof val === 'number' && Number.isFinite(val) ? `${val}/5` : '';
+  const summary = computeScorecardSummary(fields.scorecard);
+  const totalLine =
+    summary.ratedCount > 0
+      ? `Total : ${summary.total}/${summary.max} (${summary.percent}%)`
+      : '';
+
+  return [
+    `Name - ${fields.name}`,
+    `Ph No - ${fields.phone}`,
+    `CID - ${fields.cid}`,
+    `Discord ID: ${fields.discord}`,
+    `CV: ${fields.cv}`,
+    `out of 5`,
+    `SOP : ${fmt(fields.scorecard.sop)}`,
+    `10-Codes : ${fmt(fields.scorecard.ten_codes)}`,
+    `Situation Handling : ${fmt(fields.scorecard.situation_handling)}`,
+    `Penal Codes : ${fmt(fields.scorecard.penal_codes)}`,
+    `Case Laws : ${fmt(fields.scorecard.case_laws)}`,
+    `Amendments : ${fmt(fields.scorecard.amendments)}`,
+    `Basic Knowledge : ${fmt(fields.scorecard.basic_knowledge)}`,
+    ...(totalLine ? [totalLine] : []),
+    ``,
+    `Officer Present : ${fields.officerPresent}`,
+    `Review All Over : ${fields.reviewAllOver}`,
+    ``,
+    `POV: ${fields.pov}`,
+    `Timestamp: ${fields.timestamp}`,
+  ].join('\n');
+}
+
 export function buildInterviewsCsv(
   interviews: FTOInterviewRecord[],
   attemptMap: Map<string, AttemptMeta>,
@@ -139,45 +224,65 @@ export function buildInterviewsCsv(
   const headers = [
     'Attempt',
     'Total Attempts',
-    'Candidate Name',
-    'Citizen ID',
-    'Discord Tag',
-    'Phone',
+    'Name',
+    'Ph No',
+    'CID',
+    'Discord ID',
+    'CV',
     'Application Type',
     'Interview Date',
-    'Location',
+    'Where',
+    'SOP (/5)',
+    '10-Codes (/5)',
+    'Situation Handling (/5)',
+    'Penal Codes (/5)',
+    'Case Laws (/5)',
+    'Amendments (/5)',
+    'Basic Knowledge (/5)',
+    'Total (/35)',
+    'Score (/100)',
+    'Officer Present',
+    'Review All Over',
+    'Outcome',
+    'Reapply Eligible Date',
+    'POV',
+    'Timestamp',
     'Interviewer',
     'Interviewer FTO Rank',
-    'Co-Interviewers',
-    'Outcome',
-    'Score',
-    'Reapply Eligible Date',
-    'Strengths',
-    'Weaknesses',
-    'Notes',
   ];
 
   const rows = interviews.map((row) => {
     const meta = attemptMap.get(row.id);
+    const sc = row.scorecard || {};
+    const summary = computeScorecardSummary(sc);
     return [
       meta?.attemptNumber ?? 1,
       meta?.totalAttempts ?? 1,
       row.candidate_name,
+      row.phone_number || '',
       row.citizen_id || '',
       row.discord_tag || '',
-      row.phone_number || '',
+      sc.cv || '',
       row.application_type,
       row.interview_date,
       row.location,
+      sc.sop ?? '',
+      sc.ten_codes ?? '',
+      sc.situation_handling ?? '',
+      sc.penal_codes ?? '',
+      sc.case_laws ?? '',
+      sc.amendments ?? '',
+      sc.basic_knowledge ?? '',
+      summary.ratedCount > 0 ? summary.total : '',
+      row.score ?? '',
+      row.co_interviewers || row.interviewer_name,
+      row.notes || '',
+      row.outcome,
+      row.reapply_eligible_date || '',
+      sc.pov || '',
+      sc.timestamp || '',
       row.interviewer_name,
       row.interviewer_fto_rank || '',
-      row.co_interviewers || '',
-      row.outcome,
-      row.score ?? '',
-      row.reapply_eligible_date || '',
-      row.strengths || '',
-      row.weaknesses || '',
-      row.notes || '',
     ]
       .map(escapeCsvCell)
       .join(',');

@@ -34,6 +34,31 @@ export const INTERVIEW_OUTCOMES = [
 ] as const;
 export type InterviewOutcome = (typeof INTERVIEW_OUTCOMES)[number];
 
+export const SCORECARD_CRITERIA = [
+  { key: 'sop', label: 'SOP' },
+  { key: 'ten_codes', label: '10-Codes' },
+  { key: 'situation_handling', label: 'Situation Handling' },
+  { key: 'penal_codes', label: 'Penal Codes' },
+  { key: 'case_laws', label: 'Case Laws' },
+  { key: 'amendments', label: 'Amendments' },
+  { key: 'basic_knowledge', label: 'Basic Knowledge' },
+] as const;
+
+export type ScorecardCriterionKey = (typeof SCORECARD_CRITERIA)[number]['key'];
+
+export interface InterviewScorecard {
+  cv?: string | null;
+  sop?: number | null;
+  ten_codes?: number | null;
+  situation_handling?: number | null;
+  penal_codes?: number | null;
+  case_laws?: number | null;
+  amendments?: number | null;
+  basic_knowledge?: number | null;
+  pov?: string | null;
+  timestamp?: string | null;
+}
+
 export interface FTOInterviewRecord {
   id: string;
   candidate_name: string;
@@ -52,6 +77,7 @@ export interface FTOInterviewRecord {
   strengths: string | null;
   weaknesses: string | null;
   notes: string | null;
+  scorecard?: InterviewScorecard | null;
   reapply_eligible_date: string | null;
   reviewed_by_id: string | null;
   reviewed_by_name: string | null;
