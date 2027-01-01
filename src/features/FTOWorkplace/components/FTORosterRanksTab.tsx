@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, CheckCircle2, Edit2, Plus, Search, Shield, ShieldCheck } from 'lucide-react';
+import { Award, Edit2, Plus, Search, Shield, ShieldCheck } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -626,7 +626,7 @@ export function FTORosterRanksTab({
 
                 <p className="text-[11px] text-slate-300 leading-relaxed">{meta.summary}</p>
 
-                <div className="grid grid-cols-1 gap-2 text-[11px] leading-relaxed">
+                <div className="grid grid-cols-1 gap-2 text-[11px] leading-relaxed mt-auto">
                   <div className="rounded-xl bg-slate-900/80 border border-white/5 px-3 py-2">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 block mb-0.5">
                       Interview Responsibility
@@ -640,15 +640,6 @@ export function FTORosterRanksTab({
                     <span className="text-slate-300">{meta.trainingRole}</span>
                   </div>
                 </div>
-
-                <ul className="space-y-1.5 pt-2 border-t border-white/10 mt-auto">
-                  {meta.permissions.map((perm) => (
-                    <li key={perm} className="flex items-start gap-1.5 text-[11px] text-slate-300 leading-snug">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{perm}</span>
-                    </li>
-                  ))}
-                </ul>
               </button>
             );
           })}
