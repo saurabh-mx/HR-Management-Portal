@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   BookOpen,
@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/auth/hooks/useAuth';
-import { canAccessCadetAcademy, canAccessFTOWorkplace } from '@/auth/roles/roleMatrix';
+import { supabase } from '@/lib/supabase/supabaseClient';
+import { canAccessCadetAcademy, canAccessFTOWorkplace, type FTORank } from '@/auth/roles/roleMatrix';
 import { getDepartmentColor, } from '@/styles/theme';
 
 const NavButton = ({ item, isActive, isCollapsed, deptColor, onClick }: any) => {
@@ -73,7 +74,41 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }: { isMobileOpen?: boolea
   const location = useLocation();
   const { profile } = useAuth();
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [ftoMembership, setFtoMembership] = useState<{
+    employeeId: string;
+    fto_rank: FTORank | null;
+    status: string | null;
+    is_overwatcher: boolean | null;
+  } | null>(null);
   const deptColor = getDepartmentColor(profile?.department || '');
+
+  useEffect(() => {
+    const empId = profile?.id;
+    if (!empId) return;
+    let active = true;
+    supabase
+      .from('fto_ranks')
+      .select('fto_rank, status, is_overwatcher')
+      .eq('employee_id', empId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active || error) return;
+        setFtoMembership({
+          employeeId: empId,
+          fto_rank: (data?.fto_rank as FTORank) || null,
+          status: (data?.status as string) || null,
+          is_overwatcher: Boolean(data?.is_overwatcher),
+        });
+      });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
+
+  const currentFtoRow =
+    ftoMembership && profile?.id && ftoMembership.employeeId === profile.id
+      ? ftoMembership
+      : null;
 
   const navItems = [
     { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
@@ -89,7 +124,12 @@ export const Sidebar = ({ isMobileOpen, onCloseMobile }: { isMobileOpen?: boolea
     ...(canAccessCadetAcademy(profile) ? [
       { name: 'Cadet Academy', path: '/cadet-academy', icon: GraduationCap }
     ] : []),
-    ...(canAccessFTOWorkplace(profile) ? [
+    ...(canAccessFTOWorkplace(
+      profile,
+      currentFtoRow?.fto_rank || null,
+      currentFtoRow?.status || null,
+      currentFtoRow?.is_overwatcher || null,
+    ) ? [
       { name: 'FTO Workplace', path: '/fto-workplace', icon: Briefcase }
     ] : []),
     ...(profile?.is_admin ? [

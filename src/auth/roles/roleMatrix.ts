@@ -122,25 +122,30 @@ export function resolveUserFTORank(
     if (explicitStatus === 'Removed') return null;
     return explicitRank;
   }
+  if (explicitStatus === 'Removed') return null;
   const fromTitles = parseFTORankFromTitles(user.titles);
   if (fromTitles) return fromTitles;
   if (Array.isArray(user.led_sub_departments) && user.led_sub_departments.some(d => d.toLowerCase() === 'ftd')) {
     return 'FTH';
   }
-  if (user.cert_fto || (user.sub_department || '').toLowerCase().includes('ftd')) {
+  if ((user.sub_department || '').toLowerCase().includes('ftd')) {
     return 'FTO';
   }
   return null;
 }
 
 /**
- * Validates if the user can open the FTO Workplace (FTT-FTH, OVERWATCH, FTD, HR, High Command, Admin).
+ * Validates if the user can open the FTO Workplace (FTT-FTH, OVERWATCH, FTD dept, High Command, HR, Admin).
+ * Does NOT grant access from stray `cert_fto` flags alone — officer must be on `fto_ranks`,
+ * hold an FTO rank title (`FTT`–`FTH`), belong to/lead `FTD`, or be `High Command` / `HR` / `Admin`.
  */
 export function canAccessFTOWorkplace(
   user: Partial<Employee> | null | undefined,
   explicitRank?: FTORank | null,
+  explicitStatus?: string | null,
+  isOverwatcher?: boolean | null,
 ): boolean {
-  return resolveUserFTORank(user, explicitRank) !== null;
+  return resolveUserFTORank(user, explicitRank, explicitStatus, isOverwatcher) !== null;
 }
 
 /**

@@ -267,9 +267,9 @@ export default function FTOWorkplace() {
           <div className="w-14 h-14 rounded-full bg-rose-500/15 border border-rose-500/30 flex items-center justify-center mx-auto">
             <Lock className="w-7 h-7 text-rose-400" />
           </div>
-          <h1 className="text-2xl font-extrabold text-white">FTD Access Restricted</h1>
+          <h1 className="text-2xl font-extrabold text-white">FTO Access Restricted</h1>
           <p className="text-sm text-slate-400 leading-relaxed">
-            The FTO Workplace is restricted to Field Training Division members (<strong className="text-slate-200">FTH, FTS, FTI, FTO, FTT</strong>), HR, High Command, and Admins.
+            The FTO Workplace is restricted strictly to FTO department ranks (<strong className="text-slate-200">FTT, FTO, FTI, FTS, FTH, OVERWATCH</strong>), <strong className="text-slate-200">High Command</strong>, <strong className="text-slate-200">HR</strong>, and <strong className="text-slate-200">Admins</strong>.
           </p>
         </div>
       </div>
