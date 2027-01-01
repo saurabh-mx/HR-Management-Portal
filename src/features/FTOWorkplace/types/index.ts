@@ -15,11 +15,8 @@ export interface FTORankRecord {
 }
 
 export const APPLICATION_TYPES = [
-  'Cadet Intake',
-  'Lateral Transfer',
-  'Re-hire / Reinstatement',
-  'Department Transfer',
-  'Other',
+  'Experienced Officer Test',
+  'Cadet Interview',
 ] as const;
 export type ApplicationType = (typeof APPLICATION_TYPES)[number];
 
@@ -44,17 +41,33 @@ export const SCORECARD_CRITERIA = [
   { key: 'basic_knowledge', label: 'Basic Knowledge' },
 ] as const;
 
-export type ScorecardCriterionKey = (typeof SCORECARD_CRITERIA)[number]['key'];
+export const CADET_SCORECARD_CRITERIA = [
+  { key: 'confidence', label: 'CONFIDENCE' },
+  { key: 'basic_knowledge', label: 'Basic Knowledge' },
+  { key: 'situation_awareness', label: 'Situation Awareness' },
+  { key: 'introduction', label: 'INTRODUCTION' },
+] as const;
+
+export type ScorecardCriterionKey =
+  | (typeof SCORECARD_CRITERIA)[number]['key']
+  | (typeof CADET_SCORECARD_CRITERIA)[number]['key'];
 
 export interface InterviewScorecard {
   cv?: string | null;
+  // Experienced Officer Test (out of 5 each -> /35)
   sop?: number | null;
   ten_codes?: number | null;
   situation_handling?: number | null;
   penal_codes?: number | null;
   case_laws?: number | null;
   amendments?: number | null;
+  // Shared
   basic_knowledge?: number | null;
+  // Cadet Interview (out of 5 each -> /20)
+  confidence?: number | null;
+  situation_awareness?: number | null;
+  introduction?: number | null;
+  // Evidence
   pov?: string | null;
   timestamp?: string | null;
 }

@@ -1,4 +1,10 @@
-import { SCORECARD_CRITERIA, type FTOInterviewRecord, type InterviewScorecard } from '../types';
+import {
+  CADET_SCORECARD_CRITERIA,
+  SCORECARD_CRITERIA,
+  type ApplicationType,
+  type FTOInterviewRecord,
+  type InterviewScorecard,
+} from '../types';
 
 export function normalizeLookupKey(value?: string | null): string {
   return (value || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -144,20 +150,27 @@ export function sanitizeHttpUrl(raw?: string | null): string | null {
   }
 }
 
-export const SCORECARD_MAX_TOTAL = SCORECARD_CRITERIA.length * 5; // 35
+export function getCriteriaForType(applicationType?: ApplicationType | string | null) {
+  return applicationType === 'Cadet Interview' ? CADET_SCORECARD_CRITERIA : SCORECARD_CRITERIA;
+}
 
-export function computeScorecardSummary(scorecard?: InterviewScorecard | null): {
+export function computeScorecardSummary(
+  scorecard?: InterviewScorecard | null,
+  applicationType?: ApplicationType | string | null,
+): {
   total: number;
   max: number;
   ratedCount: number;
   percent: number | null;
 } {
+  const criteria = getCriteriaForType(applicationType);
+  const max = criteria.length * 5;
   if (!scorecard) {
-    return { total: 0, max: SCORECARD_MAX_TOTAL, ratedCount: 0, percent: null };
+    return { total: 0, max, ratedCount: 0, percent: null };
   }
   let total = 0;
   let ratedCount = 0;
-  for (const item of SCORECARD_CRITERIA) {
+  for (const item of criteria) {
     const value = scorecard[item.key];
     if (typeof value === 'number' && Number.isFinite(value)) {
       total += value;
@@ -167,13 +180,14 @@ export function computeScorecardSummary(scorecard?: InterviewScorecard | null): 
   const roundedTotal = Math.round(total * 10) / 10;
   return {
     total: roundedTotal,
-    max: SCORECARD_MAX_TOTAL,
+    max,
     ratedCount,
-    percent: ratedCount > 0 ? Math.round((roundedTotal / SCORECARD_MAX_TOTAL) * 100) : null,
+    percent: ratedCount > 0 ? Math.round((roundedTotal / max) * 100) : null,
   };
 }
 
 export function formatScorecardText(fields: {
+  applicationType: ApplicationType | string;
   name: string;
   phone: string;
   cid: string;
@@ -187,11 +201,30 @@ export function formatScorecardText(fields: {
 }): string {
   const fmt = (val?: number | null) =>
     typeof val === 'number' && Number.isFinite(val) ? `${val}/5` : '';
-  const summary = computeScorecardSummary(fields.scorecard);
+  const summary = computeScorecardSummary(fields.scorecard, fields.applicationType);
   const totalLine =
     summary.ratedCount > 0
       ? `Total : ${summary.total}/${summary.max} (${summary.percent}%)`
       : '';
+
+  if (fields.applicationType === 'Cadet Interview') {
+    return [
+      `Name : ${fields.name}`,
+      `CID: ${fields.cid}`,
+      `Discord ID: ${fields.discord}`,
+      ``,
+      `Everything Out of 5`,
+      `CONFIDENCE: - ${fmt(fields.scorecard.confidence)}`,
+      `Basic Knowledge:- ${fmt(fields.scorecard.basic_knowledge)}`,
+      `Situation Awareness:- ${fmt(fields.scorecard.situation_awareness)}`,
+      `INTRODUCTION:- ${fmt(fields.scorecard.introduction)}`,
+      ...(totalLine ? [totalLine] : []),
+      `Remarks: ${fields.reviewAllOver}`,
+      `fto involved :- ${fields.officerPresent}`,
+      `pov: ${fields.pov}`,
+      `time stamp: ${fields.timestamp}`,
+    ].join('\n');
+  }
 
   return [
     `Name - ${fields.name}`,
@@ -224,12 +257,12 @@ export function buildInterviewsCsv(
   const headers = [
     'Attempt',
     'Total Attempts',
+    'Application Type',
     'Name',
     'Ph No',
     'CID',
     'Discord ID',
     'CV',
-    'Application Type',
     'Interview Date',
     'Where',
     'SOP (/5)',
@@ -239,10 +272,14 @@ export function buildInterviewsCsv(
     'Case Laws (/5)',
     'Amendments (/5)',
     'Basic Knowledge (/5)',
-    'Total (/35)',
+    'CONFIDENCE (/5)',
+    'Situation Awareness (/5)',
+    'INTRODUCTION (/5)',
+    'Total Score',
+    'Max Score',
     'Score (/100)',
-    'Officer Present',
-    'Review All Over',
+    'Officer Present / FTO Involved',
+    'Review All Over / Remarks',
     'Outcome',
     'Reapply Eligible Date',
     'POV',
@@ -254,16 +291,16 @@ export function buildInterviewsCsv(
   const rows = interviews.map((row) => {
     const meta = attemptMap.get(row.id);
     const sc = row.scorecard || {};
-    const summary = computeScorecardSummary(sc);
+    const summary = computeScorecardSummary(sc, row.application_type);
     return [
       meta?.attemptNumber ?? 1,
       meta?.totalAttempts ?? 1,
+      row.application_type,
       row.candidate_name,
       row.phone_number || '',
       row.citizen_id || '',
       row.discord_tag || '',
       sc.cv || '',
-      row.application_type,
       row.interview_date,
       row.location,
       sc.sop ?? '',
@@ -273,7 +310,11 @@ export function buildInterviewsCsv(
       sc.case_laws ?? '',
       sc.amendments ?? '',
       sc.basic_knowledge ?? '',
+      sc.confidence ?? '',
+      sc.situation_awareness ?? '',
+      sc.introduction ?? '',
       summary.ratedCount > 0 ? summary.total : '',
+      summary.ratedCount > 0 ? summary.max : '',
       row.score ?? '',
       row.co_interviewers || row.interviewer_name,
       row.notes || '',

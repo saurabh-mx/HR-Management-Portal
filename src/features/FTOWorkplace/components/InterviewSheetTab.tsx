@@ -32,7 +32,6 @@ import {
 import {
   APPLICATION_TYPES,
   INTERVIEW_OUTCOMES,
-  SCORECARD_CRITERIA,
   type ApplicationType,
   type FTOInterviewRecord,
   type FTOShadowNoteRecord,
@@ -46,6 +45,7 @@ import {
   computeScorecardSummary,
   formatScorecardText,
   getCandidateHistory,
+  getCriteriaForType,
   sanitizeHttpUrl,
 } from '../utils/candidates';
 import { ShadowNotesPanel } from './ShadowNotesPanel';
@@ -111,6 +111,9 @@ function InterviewFormDialog({
     case_laws: existingScorecard.case_laws ?? null,
     amendments: existingScorecard.amendments ?? null,
     basic_knowledge: existingScorecard.basic_knowledge ?? null,
+    confidence: existingScorecard.confidence ?? null,
+    situation_awareness: existingScorecard.situation_awareness ?? null,
+    introduction: existingScorecard.introduction ?? null,
   });
   const [officerPresent, setOfficerPresent] = useState(
     editing?.co_interviewers || editing?.interviewer_name || currentUserName,
@@ -120,7 +123,7 @@ function InterviewFormDialog({
   const [timestamp, setTimestamp] = useState(existingScorecard.timestamp || '');
 
   const [applicationType, setApplicationType] = useState<ApplicationType>(
-    editing?.application_type || 'Cadet Intake',
+    editing?.application_type || 'Cadet Interview',
   );
   const [interviewDate, setInterviewDate] = useState(toLocalDateTimeInput(editing?.interview_date));
   const [locationChoice, setLocationChoice] = useState(isPresetLoc ? existingLoc : 'Other');
@@ -131,8 +134,21 @@ function InterviewFormDialog({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const scorecardDraft: InterviewScorecard = useMemo(
-    () => ({
+  const isCadetFormat = applicationType === 'Cadet Interview';
+  const activeCriteria = useMemo(() => getCriteriaForType(applicationType), [applicationType]);
+
+  const scorecardDraft: InterviewScorecard = useMemo(() => {
+    if (isCadetFormat) {
+      return {
+        confidence: ratings.confidence ?? null,
+        basic_knowledge: ratings.basic_knowledge ?? null,
+        situation_awareness: ratings.situation_awareness ?? null,
+        introduction: ratings.introduction ?? null,
+        pov: pov.trim() || null,
+        timestamp: timestamp.trim() || null,
+      };
+    }
+    return {
       cv: cv.trim() || null,
       sop: ratings.sop ?? null,
       ten_codes: ratings.ten_codes ?? null,
@@ -143,13 +159,12 @@ function InterviewFormDialog({
       basic_knowledge: ratings.basic_knowledge ?? null,
       pov: pov.trim() || null,
       timestamp: timestamp.trim() || null,
-    }),
-    [cv, ratings, pov, timestamp],
-  );
+    };
+  }, [isCadetFormat, cv, ratings, pov, timestamp]);
 
   const scorecardSummary = useMemo(
-    () => computeScorecardSummary(scorecardDraft),
-    [scorecardDraft],
+    () => computeScorecardSummary(scorecardDraft, applicationType),
+    [scorecardDraft, applicationType],
   );
 
   const setCriterionScore = (key: ScorecardCriterionKey, value: number | null) => {
@@ -158,6 +173,7 @@ function InterviewFormDialog({
 
   const handleCopyDraftScorecard = async () => {
     const text = formatScorecardText({
+      applicationType,
       name: candidateName.trim(),
       phone: phoneNumber.trim(),
       cid: citizenId.trim(),
@@ -221,7 +237,7 @@ function InterviewFormDialog({
       candidate_name: cleanName,
       citizen_id: citizenId.trim() || null,
       discord_tag: discordTag.trim() || null,
-      phone_number: phoneNumber.trim() || null,
+      phone_number: isCadetFormat ? null : phoneNumber.trim() || null,
       application_type: applicationType,
       interview_date: parsedDate.toISOString(),
       location: resolvedLocation,
@@ -371,15 +387,46 @@ function InterviewFormDialog({
             </div>
           )}
 
-          {/* Candidate Details matching Scorecard */}
+          {/* Format Switcher at Top */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              Application Type (Selects Scorecard Format)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {APPLICATION_TYPES.map((type) => {
+                const active = applicationType === type;
+                return (
+                  <button
+                    key={type}
+                    type="button"
+                    onClick={() => setApplicationType(type)}
+                    className={`px-3.5 py-2.5 rounded-xl text-xs font-bold border text-left transition-all ${
+                      active
+                        ? 'bg-indigo-600 text-white border-indigo-400 shadow-lg'
+                        : 'bg-slate-900 text-slate-300 border-white/10 hover:bg-slate-800 hover:text-white'
+                    }`}
+                  >
+                    <p>{type}</p>
+                    <p className={`text-[10px] font-normal mt-0.5 ${active ? 'text-indigo-100' : 'text-slate-500'}`}>
+                      {type === 'Cadet Interview'
+                        ? '4 ratings out of 5 (/20): Confidence, Basic, Awareness, Intro'
+                        : '7 ratings out of 5 (/35): SOP, 10-Codes, Situation, Penal, Case Law, Amendments, Basic'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Candidate Details matching selected Scorecard */}
           <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
-              Candidate Details
+              {isCadetFormat ? 'Cadet Details' : 'Candidate Details'}
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Name - *
+                  {isCadetFormat ? 'Name : *' : 'Name - *'}
                 </label>
                 <input
                   required
@@ -391,22 +438,24 @@ function InterviewFormDialog({
                 />
               </div>
 
-              <div className="space-y-1">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Ph No -
-                </label>
-                <input
-                  type="text"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="Phone number"
-                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-                />
-              </div>
+              {!isCadetFormat && (
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Ph No -
+                  </label>
+                  <input
+                    type="text"
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    placeholder="Phone number"
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                  />
+                </div>
+              )}
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  CID -
+                  {isCadetFormat ? 'CID:' : 'CID -'}
                 </label>
                 <input
                   type="text"
@@ -417,7 +466,7 @@ function InterviewFormDialog({
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className={`space-y-1 ${isCadetFormat ? 'sm:col-span-2' : ''}`}>
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   Discord ID:
                 </label>
@@ -430,18 +479,20 @@ function InterviewFormDialog({
                 />
               </div>
 
-              <div className="space-y-1 sm:col-span-2">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  CV: <span className="text-slate-500 font-normal normal-case">(link or summary)</span>
-                </label>
-                <input
-                  type="text"
-                  value={cv}
-                  onChange={(e) => setCv(e.target.value)}
-                  placeholder="https://docs.google.com/... or CV status/notes"
-                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-                />
-              </div>
+              {!isCadetFormat && (
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    CV: <span className="text-slate-500 font-normal normal-case">(link or summary)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={cv}
+                    onChange={(e) => setCv(e.target.value)}
+                    placeholder="https://docs.google.com/... or CV status/notes"
+                    className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                  />
+                </div>
+              )}
             </div>
           </div>
 
@@ -449,7 +500,7 @@ function InterviewFormDialog({
           <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h4 className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-                Interview Scorecard — Out of 5
+                {isCadetFormat ? 'Everything Out of 5' : 'Interview Scorecard — Out of 5'}
               </h4>
               <span className="px-2.5 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-xs font-extrabold text-indigo-200">
                 Total: {scorecardSummary.total}/{scorecardSummary.max}
@@ -458,7 +509,7 @@ function InterviewFormDialog({
             </div>
 
             <div className="grid grid-cols-1 gap-2.5">
-              {SCORECARD_CRITERIA.map((criterion) => {
+              {activeCriteria.map((criterion) => {
                 const value = ratings[criterion.key];
                 return (
                   <div
@@ -518,12 +569,29 @@ function InterviewFormDialog({
           {/* Review & POV */}
           <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
             <h4 className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              Officer Review & POV
+              {isCadetFormat ? 'Remarks & FTO Involved' : 'Officer Review & POV'}
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Officer Present :
+                  {isCadetFormat ? 'Remarks:' : 'Review All Over :'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={reviewAllOver}
+                  onChange={(e) => setReviewAllOver(e.target.value)}
+                  placeholder={
+                    isCadetFormat
+                      ? 'Confidence, communication, overall cadet interview remarks...'
+                      : 'Overall performance, strengths, weaknesses, and final feedback...'
+                  }
+                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
+                />
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  {isCadetFormat ? 'FTO Involved :-' : 'Officer Present :'}
                 </label>
                 <input
                   type="text"
@@ -534,22 +602,10 @@ function InterviewFormDialog({
                 />
               </div>
 
-              <div className="space-y-1 sm:col-span-2">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Review All Over :
-                </label>
-                <textarea
-                  rows={3}
-                  value={reviewAllOver}
-                  onChange={(e) => setReviewAllOver(e.target.value)}
-                  placeholder="Overall performance, strengths, weaknesses, and final feedback..."
-                  className="w-full rounded-xl border border-white/15 bg-slate-950 px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-400"
-                />
-              </div>
-
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  POV: <span className="text-slate-500 font-normal normal-case">(optional https:// link)</span>
+                  {isCadetFormat ? 'POV' : 'POV:'}{' '}
+                  <span className="text-slate-500 font-normal normal-case">(optional https:// link)</span>
                 </label>
                 <input
                   type="url"
@@ -562,7 +618,7 @@ function InterviewFormDialog({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Timestamp:
+                  {isCadetFormat ? 'Time Stamp' : 'Timestamp:'}
                 </label>
                 <input
                   type="text"
@@ -625,23 +681,6 @@ function InterviewFormDialog({
 
             <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Application Type
-              </label>
-              <select
-                value={applicationType}
-                onChange={(e) => setApplicationType(e.target.value as ApplicationType)}
-                className="w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-400"
-              >
-                {APPLICATION_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {t}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Outcome
               </label>
               <select
@@ -657,7 +696,7 @@ function InterviewFormDialog({
               </select>
             </div>
 
-            <div className="space-y-1 sm:col-span-2">
+            <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                 Re-apply Eligible Date (if Failed / Deferred)
               </label>
@@ -1058,7 +1097,7 @@ export function InterviewSheetTab({
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap text-xs font-bold text-slate-200">
                         {(() => {
-                          const sc = computeScorecardSummary(row.scorecard);
+                          const sc = computeScorecardSummary(row.scorecard, row.application_type);
                           if (sc.ratedCount > 0) {
                             return (
                               <span>
@@ -1168,7 +1207,9 @@ export function InterviewSheetTab({
               <div className="space-y-3 mt-2">
                 {historyList.map((attempt, idx) => {
                   const sc = attempt.scorecard || {};
-                  const scSummary = computeScorecardSummary(sc);
+                  const isCadet = attempt.application_type === 'Cadet Interview';
+                  const criteria = getCriteriaForType(attempt.application_type);
+                  const scSummary = computeScorecardSummary(sc, attempt.application_type);
                   const cvUrl = sanitizeHttpUrl(sc.cv);
                   const povUrl = sanitizeHttpUrl(sc.pov);
                   return (
@@ -1183,6 +1224,9 @@ export function InterviewSheetTab({
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-xs font-extrabold text-white">Attempt #{idx + 1}</span>
+                          <span className="px-2 py-0.5 rounded bg-slate-800 border border-white/10 text-[10px] font-bold text-slate-200">
+                            {attempt.application_type}
+                          </span>
                           <span className="text-xs text-slate-300">
                             {new Date(attempt.interview_date).toLocaleString()}
                           </span>
@@ -1208,6 +1252,7 @@ export function InterviewSheetTab({
                             type="button"
                             onClick={async () => {
                               const formatted = formatScorecardText({
+                                applicationType: attempt.application_type,
                                 name: attempt.candidate_name,
                                 phone: attempt.phone_number || '',
                                 cid: attempt.citizen_id || '',
@@ -1248,37 +1293,41 @@ export function InterviewSheetTab({
 
                       {/* Candidate Snapshot */}
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] text-slate-300">
-                        <div>
-                          <span className="text-slate-500">Ph No:</span> {attempt.phone_number || '—'}
-                        </div>
+                        {!isCadet && (
+                          <div>
+                            <span className="text-slate-500">Ph No:</span> {attempt.phone_number || '—'}
+                          </div>
+                        )}
                         <div>
                           <span className="text-slate-500">CID:</span> {attempt.citizen_id || '—'}
                         </div>
                         <div>
                           <span className="text-slate-500">Discord:</span> {attempt.discord_tag || '—'}
                         </div>
-                        <div className="col-span-2 sm:col-span-3">
-                          <span className="text-slate-500">CV:</span>{' '}
-                          {cvUrl ? (
-                            <a
-                              href={cvUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
-                            >
-                              {cvUrl}
-                              <ExternalLink className="w-3 h-3" />
-                            </a>
-                          ) : (
-                            <span>{sc.cv || '—'}</span>
-                          )}
-                        </div>
+                        {!isCadet && (
+                          <div className="col-span-2 sm:col-span-3">
+                            <span className="text-slate-500">CV:</span>{' '}
+                            {cvUrl ? (
+                              <a
+                                href={cvUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                              >
+                                {cvUrl}
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            ) : (
+                              <span>{sc.cv || '—'}</span>
+                            )}
+                          </div>
+                        )}
                       </div>
 
                       {/* Out of 5 Breakdown */}
                       {scSummary.ratedCount > 0 && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {SCORECARD_CRITERIA.map((c) => {
+                        <div className={`grid gap-2 ${isCadet ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4'}`}>
+                          {criteria.map((c) => {
                             const v = sc[c.key];
                             return (
                               <div
@@ -1307,13 +1356,18 @@ export function InterviewSheetTab({
 
                       <div className="text-xs text-slate-300 space-y-1">
                         <p>
-                          <strong className="text-slate-400">Officer Present:</strong>{' '}
+                          <strong className="text-slate-400">
+                            {isCadet ? 'FTO Involved:' : 'Officer Present:'}
+                          </strong>{' '}
                           {attempt.co_interviewers || attempt.interviewer_name}
                           {attempt.interviewer_fto_rank ? ` (${attempt.interviewer_fto_rank})` : ''}
                         </p>
                         {attempt.notes && (
                           <p className="leading-relaxed whitespace-pre-wrap">
-                            <strong className="text-slate-400">Review All Over:</strong> {attempt.notes}
+                            <strong className="text-slate-400">
+                              {isCadet ? 'Remarks:' : 'Review All Over:'}
+                            </strong>{' '}
+                            {attempt.notes}
                           </p>
                         )}
                         {(sc.pov || sc.timestamp) && (
@@ -1335,7 +1389,10 @@ export function InterviewSheetTab({
                               )}
                             </div>
                             <div>
-                              <strong className="text-slate-400">Timestamp:</strong> {sc.timestamp || '—'}
+                              <strong className="text-slate-400">
+                                {isCadet ? 'Time Stamp:' : 'Timestamp:'}
+                              </strong>{' '}
+                              {sc.timestamp || '—'}
                             </div>
                           </div>
                         )}
