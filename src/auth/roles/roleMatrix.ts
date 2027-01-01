@@ -97,8 +97,21 @@ export function isFTDMember(user: Partial<Employee> | null | undefined): boolean
 }
 
 /**
+ * Checks whether the user holds an elevated portal role (Admin, High Command, or HR).
+ */
+function isElevatedPortalRole(user: Partial<Employee> | null | undefined): boolean {
+  if (!user) return false;
+  const role = (user.role || '').trim().toLowerCase();
+  return isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr';
+}
+
+/**
  * Resolves an officer's effective FTO Workplace rank (OVERWATCH = FTH > FTS > FTI > FTO > FTT).
  * Mirrors the server-side SQL helper `private.current_fto_rank()`.
+ *
+ * IMPORTANT: Always preserves an officer's explicit `fto_ranks` assignment (e.g., an HR officer
+ * assigned as `FTS` resolves to `FTS`, NOT `FTH`). `isElevatedPortalRole` only acts as a fallback
+ * when no explicit `fto_ranks` row or FTO rank title exists.
  */
 export function resolveUserFTORank(
   user: Partial<Employee> | null | undefined,
@@ -107,24 +120,26 @@ export function resolveUserFTORank(
   isOverwatcher?: boolean | null,
 ): FTORank | null {
   if (!user) return null;
-  const role = (user.role || '').trim().toLowerCase();
-  const isElevated = isTrueAdmin(user) || role === 'admin' || role === 'high command' || role === 'hr';
+  const isElevated = isElevatedPortalRole(user);
 
-  // Preserve explicit OVERWATCH designation even for High Command / Admin accounts
+  // Preserve explicit OVERWATCH designation even for High Command / HR / Admin accounts
   if (isOverwatcher || explicitRank === 'OVERWATCH') {
     if (explicitStatus === 'Removed' && !isElevated) return null;
     return 'OVERWATCH';
   }
+  // Preserve explicit assigned FTO rank (FTH / FTS / FTI / FTO / FTT) even for HR / HC / Admin
+  if (explicitRank) {
+    if (explicitStatus === 'Removed') {
+      return isElevated ? 'FTH' : null;
+    }
+    return explicitRank;
+  }
+  if (explicitStatus === 'Removed' && !isElevated) return null;
+  const fromTitles = parseFTORankFromTitles(user.titles);
+  if (fromTitles) return fromTitles;
   if (isElevated) {
     return 'FTH';
   }
-  if (explicitRank) {
-    if (explicitStatus === 'Removed') return null;
-    return explicitRank;
-  }
-  if (explicitStatus === 'Removed') return null;
-  const fromTitles = parseFTORankFromTitles(user.titles);
-  if (fromTitles) return fromTitles;
   if (Array.isArray(user.led_sub_departments) && user.led_sub_departments.some(d => d.toLowerCase() === 'ftd')) {
     return 'FTH';
   }
@@ -145,13 +160,19 @@ export function canAccessFTOWorkplace(
   explicitStatus?: string | null,
   isOverwatcher?: boolean | null,
 ): boolean {
+  if (!user) return false;
+  if (isElevatedPortalRole(user)) return true;
   return resolveUserFTORank(user, explicitRank, explicitStatus, isOverwatcher) !== null;
 }
 
 /**
- * FTO (2) and above can log/update interviews and conduct training sessions.
+ * FTO (2) and above — plus HR, High Command, and Admin — can log/update interviews and conduct training sessions.
  */
-export function canLogFTORecords(rank: FTORank | null | undefined): boolean {
+export function canLogFTORecords(
+  rank: FTORank | null | undefined,
+  user?: Partial<Employee> | null,
+): boolean {
+  if (isElevatedPortalRole(user)) return true;
   if (!rank) return false;
   return FTO_RANK_ORDER[rank] >= FTO_RANK_ORDER.FTO;
 }
@@ -159,7 +180,11 @@ export function canLogFTORecords(rank: FTORank | null | undefined): boolean {
 /**
  * FTS (4), FTH (5), OVERWATCH (5), HR, High Command, and Admins have full FTO management permissions.
  */
-export function canManageFTO(rank: FTORank | null | undefined): boolean {
+export function canManageFTO(
+  rank: FTORank | null | undefined,
+  user?: Partial<Employee> | null,
+): boolean {
+  if (isElevatedPortalRole(user)) return true;
   if (!rank) return false;
   return FTO_RANK_ORDER[rank] >= FTO_RANK_ORDER.FTS;
 }

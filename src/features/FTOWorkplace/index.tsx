@@ -13,11 +13,13 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/auth/hooks/useAuth';
 import {
+  canAccessFTOWorkplace,
   canEditFTORoster,
   canLogFTORecords,
   canManageFTO,
   canViewFTOLogs,
   resolveUserFTORank,
+  type FTORank,
 } from '@/auth/roles/roleMatrix';
 import { supabase } from '@/lib/supabase/supabaseClient';
 import { FTO_RANK_META } from './data/ftoContent';
@@ -87,9 +89,15 @@ export default function FTOWorkplace() {
     myRankRecord?.status || null,
     myRankRecord?.is_overwatcher || null,
   );
-  const hasAccess = effectiveRank !== null;
-  const canLog = canLogFTORecords(effectiveRank);
-  const canManage = canManageFTO(effectiveRank);
+  const hasAccess = canAccessFTOWorkplace(
+    profile,
+    myRankRecord?.fto_rank || null,
+    myRankRecord?.status || null,
+    myRankRecord?.is_overwatcher || null,
+  );
+  const displayRank: FTORank = effectiveRank || 'FTH';
+  const canLog = canLogFTORecords(effectiveRank, profile);
+  const canManage = canManageFTO(effectiveRank, profile);
   const canEditRoster = canEditFTORoster(profile, effectiveRank);
   const canSeeLogs = canViewFTOLogs(profile, effectiveRank);
   const dbReady = missingTables.length === 0;
@@ -278,12 +286,14 @@ export default function FTOWorkplace() {
     );
   }
 
-  const rankMeta = FTO_RANK_META[effectiveRank];
-  const permissionSummary = canManage
-    ? 'Full Management (Ranks, Guides, Approvals & Deletes)'
-    : canLog
-      ? 'Log Interviews & Conduct Trainings'
-      : 'View Guides, History & Add Shadow Notes';
+  const rankMeta = FTO_RANK_META[displayRank];
+  const permissionSummary = canEditRoster
+    ? 'Full Management (Ranks, Roster, Guides & Approvals)'
+    : canManage
+      ? 'Supervisory Management (Interviews, Guides & Solo Clearance)'
+      : canLog
+        ? 'Log Interviews & Conduct Trainings'
+        : 'View Guides, History & Add Shadow Notes';
 
   const tabs: Array<{ id: WorkplaceTab; label: string; icon: typeof ClipboardList; badge?: number }> = [
     { id: 'interviews', label: 'Interview Sheet', icon: ClipboardList, badge: interviews.length },
@@ -396,7 +406,7 @@ export default function FTOWorkplace() {
               rankRecords={rankRecords}
               currentUserId={profile?.id || null}
               currentUserName={currentUserName}
-              currentFTORank={effectiveRank}
+              currentFTORank={displayRank}
               canLog={canLog}
               canManage={canManage}
               dbReady={dbReady}
@@ -437,7 +447,7 @@ export default function FTOWorkplace() {
               allEmployees={allEmployees}
               currentUserId={profile?.id || null}
               currentUserName={currentUserName}
-              currentFTORank={effectiveRank}
+              currentFTORank={displayRank}
               canLog={canLog}
               canManage={canManage}
               dbReady={dbReady}

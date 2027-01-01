@@ -86,6 +86,31 @@ function toLocalDateTimeInput(iso?: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function toLocalMonthKey(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+}
+
+function toLocalDateKey(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function formatMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  if (!y || !m) return monthKey;
+  return new Date(y, m - 1, 1).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
 function stripBadgeSuffix(name?: string | null): string {
   return (name || '')
     .replace(/\s*\([^)]*\)\s*$/, '')
@@ -382,7 +407,9 @@ function InterviewFormDialog({
     [canManage],
   );
 
-  const requireScorecard = outcome !== 'Scheduled' && outcome !== 'No-Show';
+  const canSkipRequired = canManage;
+  const requireDetails = !canSkipRequired;
+  const requireScorecard = !canSkipRequired && outcome !== 'Scheduled' && outcome !== 'No-Show';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -400,12 +427,14 @@ function InterviewFormDialog({
 
     const missing: string[] = [];
     if (!cleanName) missing.push('Name');
-    if (!isCadetFormat && !phoneNumber.trim()) missing.push('Ph No');
-    if (!citizenId.trim()) missing.push('CID');
-    if (!discordTag.trim()) missing.push('Discord ID');
-    if (!isCadetFormat && !cv.trim()) missing.push('CV');
-    if (!officerPresent.trim()) missing.push(isCadetFormat ? 'FTO Involved' : 'Officer Present');
-    if (!resolvedLocation) missing.push('Where (Location)');
+    if (requireDetails) {
+      if (!isCadetFormat && !phoneNumber.trim()) missing.push('Ph No');
+      if (!citizenId.trim()) missing.push('CID');
+      if (!discordTag.trim()) missing.push('Discord ID');
+      if (!isCadetFormat && !cv.trim()) missing.push('CV');
+      if (!officerPresent.trim()) missing.push(isCadetFormat ? 'FTO Involved' : 'Officer Present');
+      if (!resolvedLocation) missing.push('Where (Location)');
+    }
 
     if (requireScorecard) {
       // Allow tagging co-FTOs who will score later — require all criteria on at least one evaluator
@@ -460,7 +489,7 @@ function InterviewFormDialog({
       phone_number: isCadetFormat ? null : phoneNumber.trim() || null,
       application_type: applicationType,
       interview_date: parsedDate.toISOString(),
-      location: resolvedLocation,
+      location: resolvedLocation || 'TBD',
       co_interviewers: officerPresent.trim() || null,
       outcome,
       score: averageSummary.percent,
@@ -640,9 +669,16 @@ function InterviewFormDialog({
 
           {/* Candidate Details matching selected Scorecard */}
           <div className="rounded-xl bg-slate-900/70 border border-white/10 p-4 space-y-3">
-            <h4 className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
-              {isCadetFormat ? 'Cadet Details' : 'Candidate Details'}
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-indigo-300">
+                {isCadetFormat ? 'Cadet Details' : 'Candidate Details'}
+              </h4>
+              {canSkipRequired && (
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[10px] font-semibold">
+                  FTH / FTS / OVERWATCH / HR: optional bypass (only Name required)
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
@@ -661,10 +697,10 @@ function InterviewFormDialog({
               {!isCadetFormat && (
                 <div className="space-y-1">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    Ph No - <span className="text-rose-400">*</span>
+                    Ph No - {requireDetails && <span className="text-rose-400">*</span>}
                   </label>
                   <input
-                    required
+                    required={requireDetails}
                     type="text"
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
@@ -676,10 +712,10 @@ function InterviewFormDialog({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  {isCadetFormat ? 'CID:' : 'CID -'} <span className="text-rose-400">*</span>
+                  {isCadetFormat ? 'CID:' : 'CID -'} {requireDetails && <span className="text-rose-400">*</span>}
                 </label>
                 <input
-                  required
+                  required={requireDetails}
                   type="text"
                   value={citizenId}
                   onChange={(e) => setCitizenId(e.target.value)}
@@ -690,10 +726,10 @@ function InterviewFormDialog({
 
               <div className={`space-y-1 ${isCadetFormat ? 'sm:col-span-2' : ''}`}>
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Discord ID: <span className="text-rose-400">*</span>
+                  Discord ID: {requireDetails && <span className="text-rose-400">*</span>}
                 </label>
                 <input
-                  required
+                  required={requireDetails}
                   type="text"
                   value={discordTag}
                   onChange={(e) => setDiscordTag(e.target.value)}
@@ -705,11 +741,11 @@ function InterviewFormDialog({
               {!isCadetFormat && (
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    CV: <span className="text-rose-400">*</span>{' '}
+                    CV: {requireDetails && <span className="text-rose-400">*</span>}{' '}
                     <span className="text-slate-500 font-normal normal-case">(link or summary)</span>
                   </label>
                   <input
-                    required
+                    required={requireDetails}
                     type="text"
                     value={cv}
                     onChange={(e) => setCv(e.target.value)}
@@ -990,7 +1026,7 @@ function InterviewFormDialog({
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
                   {isCadetFormat ? 'FTO Involved :-' : 'Officer Present :'}{' '}
-                  <span className="text-rose-400">*</span>{' '}
+                  {requireDetails && <span className="text-rose-400">*</span>}{' '}
                   <span className="text-indigo-300 font-normal normal-case">(type @ to tag from roster)</span>
                 </label>
                 <OfficerMentionInput
@@ -1040,10 +1076,10 @@ function InterviewFormDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                When (Date & Time) *
+                When (Date & Time) {requireDetails && <span className="text-rose-400">*</span>}
               </label>
               <input
-                required
+                required={requireDetails}
                 type="datetime-local"
                 value={interviewDate}
                 onChange={(e) => setInterviewDate(e.target.value)}
@@ -1053,7 +1089,7 @@ function InterviewFormDialog({
 
             <div className="space-y-1">
               <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Where (Location) *
+                Where (Location) {requireDetails && <span className="text-rose-400">*</span>}
               </label>
               <select
                 value={locationChoice}
@@ -1071,7 +1107,7 @@ function InterviewFormDialog({
             {locationChoice === 'Other' && (
               <div className="space-y-1 sm:col-span-2">
                 <label className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Custom Location *
+                  Custom Location {requireDetails && <span className="text-rose-400">*</span>}
                 </label>
                 <input
                   required
@@ -1494,6 +1530,8 @@ export function InterviewSheetTab({
   const [outcomeFilter, setOutcomeFilter] = useState<'All' | InterviewOutcome>('All');
   const [locationFilter, setLocationFilter] = useState<string>('All');
   const [typeFilter, setTypeFilter] = useState<'All' | ApplicationType>('All');
+  const [monthFilter, setMonthFilter] = useState<string>('All');
+  const [dateFilter, setDateFilter] = useState<string>('');
   const [repeatOnly, setRepeatOnly] = useState(false);
 
   const [formState, setFormState] = useState<{ open: boolean; editing: FTOInterviewRecord | null }>({
@@ -1548,6 +1586,17 @@ export function InterviewSheetTab({
     return Array.from(set).sort();
   }, [interviews]);
 
+  const uniqueMonths = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of interviews) {
+      const key = toLocalMonthKey(row.interview_date);
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort(([a], [b]) => b.localeCompare(a))
+      .map(([key, count]) => ({ key, label: formatMonthLabel(key), count }));
+  }, [interviews]);
+
   const stats = useMemo(() => {
     const uniqueGroups = new Set<string>();
     const repeatGroups = new Set<string>();
@@ -1587,6 +1636,8 @@ export function InterviewSheetTab({
         if (outcomeFilter !== 'All' && row.outcome !== outcomeFilter) return false;
         if (locationFilter !== 'All' && row.location !== locationFilter) return false;
         if (typeFilter !== 'All' && row.application_type !== typeFilter) return false;
+        if (monthFilter !== 'All' && toLocalMonthKey(row.interview_date) !== monthFilter) return false;
+        if (dateFilter && toLocalDateKey(row.interview_date) !== dateFilter) return false;
         if (repeatOnly && (attemptMap.get(row.id)?.totalAttempts || 1) < 2) return false;
         if (!q) return true;
         return (
@@ -1599,7 +1650,7 @@ export function InterviewSheetTab({
         );
       })
       .sort((a, b) => new Date(b.interview_date).getTime() - new Date(a.interview_date).getTime());
-  }, [interviews, outcomeFilter, locationFilter, typeFilter, repeatOnly, searchQuery, attemptMap]);
+  }, [interviews, outcomeFilter, locationFilter, typeFilter, monthFilter, dateFilter, repeatOnly, searchQuery, attemptMap]);
 
   const historyList = useMemo(() => {
     if (!historyTarget) return [];
@@ -1739,7 +1790,7 @@ export function InterviewSheetTab({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           <select
             value={outcomeFilter}
             onChange={(e) => setOutcomeFilter(e.target.value as 'All' | InterviewOutcome)}
@@ -1778,7 +1829,58 @@ export function InterviewSheetTab({
               </option>
             ))}
           </select>
+
+          <select
+            value={monthFilter}
+            onChange={(e) => {
+              setMonthFilter(e.target.value);
+              if (e.target.value !== 'All') setDateFilter('');
+            }}
+            aria-label="Filter by month"
+            className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-400"
+          >
+            <option value="All">All Months</option>
+            {uniqueMonths.map((m) => (
+              <option key={m.key} value={m.key}>
+                {m.label} ({m.count})
+              </option>
+            ))}
+          </select>
+
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => {
+              setDateFilter(e.target.value);
+              if (e.target.value) setMonthFilter('All');
+            }}
+            aria-label="Filter by exact date"
+            title="Filter by exact interview date"
+            style={{ colorScheme: 'dark' }}
+            className="rounded-xl border border-white/10 bg-slate-900 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-400"
+          />
         </div>
+
+        {(monthFilter !== 'All' || dateFilter !== '') && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 pt-0.5">
+            <span>
+              Showing <strong className="text-white">{filtered.length}</strong> of {interviews.length} interviews
+              {monthFilter !== 'All' ? ` in ${formatMonthLabel(monthFilter)}` : ''}
+              {dateFilter ? ` on ${dateFilter}` : ''}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setMonthFilter('All');
+                setDateFilter('');
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white border border-white/10 text-[11px] font-semibold"
+            >
+              <X className="w-3 h-3" />
+              Clear Date Filter
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Sheet Table */}

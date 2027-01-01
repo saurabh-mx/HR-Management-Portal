@@ -1,5 +1,9 @@
 import type { FTORank } from '@/auth/roles/roleMatrix';
 import type { InterviewOutcome, TraineeStatus } from '../types';
+import {
+  DOJ_CONSTITUTION_QUESTIONS,
+  SASP_ADVANCED_QUESTIONS,
+} from './advancedQuestionBank';
 
 export interface FTORankMeta {
   code: FTORank;
@@ -22,14 +26,14 @@ export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
     level: 5,
     badgeClass: 'bg-sky-500/20 text-sky-200 border-sky-400/40',
     accentHex: '#38bdf8',
-    summary: 'High Command oversight over the entire Field Training Division across LSPD, BCSO, and SAPR. Permissions are equal to FTH.',
-    interviewRole: 'Full oversight equal to FTH — reviews scores, decisions, blacklists, appeals, and audit trail.',
-    trainingRole: 'Oversees training integrity, final evaluations, FTH leadership, and division standards.',
+    summary: 'High Command oversight over the entire Field Training Division across LSPD, BCSO, and SAPR. Authority equals FTH.',
+    interviewRole: 'Oversees intake standards, appeals, blacklists, and multi-FTO scoring; can bypass optional (*) fields on registration and use Add Score on other FTOs’ entries.',
+    trainingRole: 'Audits training integrity, reviews Phase 0–6 progression, final evaluations, and FTH leadership performance.',
     permissions: [
-      'Equal authority to FTH across every FTO tool',
-      'Full access to FTO Logs (scores, edits & rank changes)',
-      'Assign & manage FTH / FTS / FTI / FTO / FTT ranks',
-      'Approve Solo Clearance, blacklist & delete records',
+      'Edit FTO Roster (assign ranks, departments & FTO-only status)',
+      'Full access to immutable FTO Logs (scores, edits & rank changes)',
+      'Optional (*) field bypass when registering candidate interviews',
+      'Approve Solo Clearance, manage guides, blacklist & delete records',
     ],
   },
   FTH: {
@@ -38,14 +42,14 @@ export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
     level: 5,
     badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/40',
     accentHex: '#f43f5e',
-    summary: 'Commands the Field Training Division, oversees standards, approves final solo clearances, and appoints FTO leadership.',
-    interviewRole: 'Final authority on intake decisions, blacklists, appeals, and interview rubric updates.',
-    trainingRole: 'Owns academy curriculum, final evaluation sign-off, and FTD leadership reviews.',
+    summary: 'Commands the Field Training Division, sets academy standards, approves final solo clearances, and manages FTO leadership.',
+    interviewRole: 'Final authority on intake decisions, appeals, and blacklists; can bypass optional (*) fields on registration and add scores to other FTOs’ entries.',
+    trainingRole: 'Owns the academy curriculum, final Solo Clearance sign-offs, and FTD leadership evaluations.',
     permissions: [
-      'Assign & promote FTH / FTS / FTI / FTO / FTT ranks',
-      'Add, edit & delete interview questions and training tips',
-      'Approve Solo Clearance & blacklist/override outcomes',
-      'Delete interviews, trainee logs, and shadow notes',
+      'Edit FTO Roster (assign/promote FTH–FTT & FTO-only status)',
+      'Full access to immutable FTO Logs (scores, edits & rank changes)',
+      'Optional (*) field bypass when registering candidate interviews',
+      'Manage guides, approve Solo Clearance, blacklist & delete records',
     ],
   },
   FTS: {
@@ -54,14 +58,14 @@ export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
     level: 4,
     badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
     accentHex: '#f59e0b',
-    summary: 'Supervises daily FTO operations, audits interview consistency, mentors FTOs/FTIs, and reviews trainee readiness.',
-    interviewRole: 'Reviews failed/deferred cases, blacklists repeat offenders, and audits interview notes.',
-    trainingRole: 'Reviews Ready-for-Eval cadets, signs off Solo Clearance, and manages training quality.',
+    summary: 'Supervises daily FTO operations, audits interview consistency, mentors FTOs/FTIs, and approves trainee readiness.',
+    interviewRole: 'Reviews failed/deferred cases, blacklists repeat offenders, audits notes, and can bypass optional (*) fields on registration.',
+    trainingRole: 'Reviews Ready-for-Eval cadets, signs off Solo Clearance, coaches trainers, and updates training tips.',
     permissions: [
-      'View-only on FTO Roster (status/rank edits require FTH+)',
-      'Manage custom interview questions & training guides',
-      'Approve Solo Clearance & finalize interview decisions',
-      'Delete outdated or duplicate records',
+      'View-only on FTO Roster (edits require FTH / OVERWATCH / HR / HC / Admin)',
+      'Optional (*) field bypass when registering candidate interviews',
+      'Manage custom interview questions, guides & approve Solo Clearance',
+      'No access to FTO Logs (restricted to OVERWATCH, FTH & Admin)',
     ],
   },
   FTI: {
@@ -70,14 +74,14 @@ export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
     level: 3,
     badgeClass: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40',
     accentHex: '#06b6d4',
-    summary: 'Senior instructor who leads academy classes, complex scenario interviews, and remedial training blocks.',
-    interviewRole: 'Leads panel interviews, tests legal/SOP mastery, and coaches FTOs/FTTs.',
-    trainingRole: 'Runs classroom modules (Legal, Comms, MDT), evaluates cadets, and flags Ready for Eval.',
+    summary: 'Senior instructor leading academy classes, advanced scenario/DOJ interviews, and remedial training blocks.',
+    interviewRole: 'Leads panel interviews, tests SOP/legal/case-law mastery, completes all required (*) fields, and scores other FTOs’ candidates via Add Score.',
+    trainingRole: 'Runs classroom & field modules (Phases 0–6), logs session ratings, and flags cadets Ready for Eval or Needs Remediation.',
     permissions: [
-      'Log & update interview sheets (no blacklist)',
-      'Create trainees, tick phase checklists & log sessions',
-      'Mark trainees Ready for Eval or Needs Remediation',
-      'Add shadow notes across all interviews & trainees',
+      'Log & update own interviews (all * fields required; no blacklist/delete)',
+      'Add individual score & remark to other FTOs’ candidates',
+      'Enroll trainees, tick checklists & log training sessions',
+      'View-only on FTO Roster; no access to FTO Logs',
     ],
   },
   FTO: {
@@ -86,14 +90,14 @@ export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
     level: 2,
     badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
     accentHex: '#10b981',
-    summary: 'Frontline trainer conducting ride-alongs, patrol coaching, traffic/felony stop drills, and intake interviews.',
-    interviewRole: 'Conducts standard intake interviews, records candidate scores/notes, and checks repeat history.',
-    trainingRole: 'Coaches new joiners on patrol (Phases 0–6), logs session ratings, and tracks checklist items.',
+    summary: 'Frontline trainer conducting intake interviews, patrol ride-alongs, traffic/felony stop drills, and daily coaching.',
+    interviewRole: 'Conducts standard interviews, checks repeat history, fills all required (*) fields, and scores other FTOs’ candidates via Add Score.',
+    trainingRole: 'Coaches new joiners through Phases 0–6 on patrol, logs session feedback/ratings, and ticks completed checklist items.',
     permissions: [
-      'Log & update interviews (no blacklist / no delete)',
-      'Create trainees, tick checklists & log patrol sessions',
-      'Mark trainees Ready for Eval or Needs Remediation',
-      'Add shadow notes & view complete guides/history',
+      'Log & update own interviews (all * fields required; no blacklist/delete)',
+      'Add individual score & remark to other FTOs’ candidates',
+      'Enroll trainees, tick checklists & log patrol sessions',
+      'View-only on FTO Roster; no access to FTO Logs',
     ],
   },
   FTT: {
@@ -102,14 +106,14 @@ export const FTO_RANK_META: Record<FTORank, FTORankMeta> = {
     level: 1,
     badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
     accentHex: '#6366f1',
-    summary: 'Officer training to become a certified FTO. Shadows experienced trainers to learn how to interview and coach cadets.',
-    interviewRole: 'Observes live interviews, studies question rubrics, and logs structured shadow observations.',
-    trainingRole: 'Rides along during cadet training, reviews How-to-Train guides, and submits shadow notes.',
+    summary: 'Officer training to become a certified FTO. Shadows experienced trainers to learn interviewing and cadet coaching.',
+    interviewRole: 'Observes live interviews, studies question rubrics & repeat history, and logs private Shadow Notes for trainers to review.',
+    trainingRole: 'Rides along during cadet training, studies How-to-Train Phases 0–6, and submits observation Shadow Notes.',
     permissions: [
-      'View full Interview Sheet & repeat-candidate history',
-      'View Interview Question Bank & Training Phase Guides',
-      'View Trainee Progress & FTD Roster',
-      'Add & delete own Shadow Notes (read-only on outcomes)',
+      'View Interview Sheet, Question Bank & Trainee Progress',
+      'Add & delete own Shadow Notes on interviews and trainees',
+      'View FTO Roster & Report Cards (read-only)',
+      'Cannot log/score interviews, clear cadets, edit roster, or view Logs',
     ],
   },
 };
@@ -151,6 +155,8 @@ export const QUESTION_CATEGORIES = [
   'Legal & Amendments',
   'Radio & 10-Codes',
   'RP & Discipline',
+  'DOJ Constitution',
+  'SASP Advanced SOP',
 ] as const;
 
 export interface InterviewFlowStep {
@@ -388,6 +394,8 @@ export const DEFAULT_INTERVIEW_QUESTIONS: BuiltInQuestion[] = [
     redFlags: 'Writes one-liners, leaves charges blank, or adds opinions/insults in official reports.',
     minRank: 'FTO',
   },
+  ...DOJ_CONSTITUTION_QUESTIONS,
+  ...SASP_ADVANCED_QUESTIONS,
 ];
 
 export interface TrainingChecklistItem {
